@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CryptoPulse - Whale Alerts</title>
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: var(--tg-theme-bg-color, #ffffff);
+            color: var(--tg-theme-text-color, #000000);
+            padding: 0;
+            margin: 0;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--tg-theme-secondary-bg-color, #f0f0f0);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--tg-theme-heading-color, #000000);
+            margin-bottom: 8px;
+        }
+
+        .header p {
+            font-size: 14px;
+            color: var(--tg-theme-hint-color, #999999);
+        }
+
+        .card {
+            background: var(--tg-theme-secondary-bg-color, #f5f5f5);
+            border-radius: 12px;
+            padding: 16px;
+            margin-bottom: 16px;
+        }
+
+        .card h2 {
+            font-size: 18px;
+            font-weight: 600;
+            margin-bottom: 12px;
+            color: var(--tg-theme-heading-color, #000000);
+        }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+        }
+
+        .stat-item {
+            background: var(--tg-theme-bg-color, #ffffff);
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--tg-theme-button-color, #3390ec);
+            margin-bottom: 4px;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999999);
+        }
+
+        .button {
+            width: 100%;
+            padding: 14px 24px;
+            font-size: 16px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            background: var(--tg-theme-button-color, #3390ec);
+            color: var(--tg-theme-button-text-color, #ffffff);
+            cursor: pointer;
+            transition: opacity 0.2s;
+            margin-bottom: 12px;
+        }
+
+        .button:hover {
+            opacity: 0.9;
+        }
+
+        .button:active {
+            opacity: 0.8;
+        }
+
+        .button.secondary {
+            background: var(--tg-theme-secondary-bg-color, #f5f5f5);
+            color: var(--tg-theme-text-color, #000000);
+        }
+
+        .alert-item {
+            background: var(--tg-theme-bg-color, #ffffff);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 8px;
+            border-left: 3px solid var(--tg-theme-button-color, #3390ec);
+        }
+
+        .alert-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .alert-chain {
+            font-size: 12px;
+            font-weight: 600;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background: var(--tg-theme-secondary-bg-color, #f5f5f5);
+        }
+
+        .alert-amount {
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--tg-theme-heading-color, #000000);
+            margin-bottom: 4px;
+        }
+
+        .alert-wallet {
+            font-size: 12px;
+            color: var(--tg-theme-hint-color, #999999);
+            word-break: break-all;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: var(--tg-theme-hint-color, #999999);
+        }
+
+        .spinner {
+            border: 3px solid var(--tg-theme-secondary-bg-color, #f5f5f5);
+            border-top: 3px solid var(--tg-theme-button-color, #3390ec);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .error {
+            background: #ff3b30;
+            color: white;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+
+        .success {
+            background: #34c759;
+            color: white;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+
+        .section-title {
+            font-size: 20px;
+            font-weight: 700;
+            margin-bottom: 16px;
+            color: var(--tg-theme-heading-color, #000000);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🐋 CryptoPulse</h1>
+            <p>Track whale transactions in real-time</p>
+        </div>
+
+        <div id="content">
+            <div class="loading">
+                <div class="spinner"></div>
+                <p>Loading your profile...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Initialize Telegram WebApp
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand();
+
+        // API configuration
+        const API_BASE = window.location.origin + '/api';
+        let userData = null;
+
+        // Get Telegram init data for authentication
+        function getAuthHeaders() {
+            return {
+                'X-Telegram-Init-Data': tg.initData
+            };
+        }
+
+        // Load user profile
+        async function loadProfile() {
+            try {
+                const response = await axios.get(`${API_BASE}/user/profile`, {
+                    headers: getAuthHeaders()
+                });
+                userData = response.data.data;
+                renderDashboard();
+            } catch (error) {
+                console.error('Error loading profile:', error);
+                showError('Failed to load profile. Please try again.');
+            }
+        }
+
+        // Load user alerts
+        async function loadAlerts() {
+            try {
+                const response = await axios.get(`${API_BASE}/user/alerts`, {
+                    headers: getAuthHeaders()
+                });
+                return response.data.data.alerts || [];
+            } catch (error) {
+                console.error('Error loading alerts:', error);
+                return [];
+            }
+        }
+
+        // Render dashboard
+        async function renderDashboard() {
+            const content = document.getElementById('content');
+
+            const alerts = await loadAlerts();
+
+            content.innerHTML = `
+                <div class="card">
+                    <h2>👤 Profile</h2>
+                    <div class="stat-grid">
+                        <div class="stat-item">
+                            <div class="stat-value">${userData.tier || 'Free'}</div>
+                            <div class="stat-label">Current Tier</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-value">${alerts.length}/${userData.limits?.maxAlerts || 5}</div>
+                            <div class="stat-label">Alerts Used</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2>💼 Wallet</h2>
+                    ${userData.walletAddress ? `
+                        <p style="font-size: 14px; color: var(--tg-theme-text-color, #000000); word-break: break-all; margin-bottom: 12px;">
+                            ${userData.walletAddress}
+                        </p>
+                    ` : `
+                        <p style="font-size: 14px; color: var(--tg-theme-hint-color, #999999); margin-bottom: 12px;">
+                            No wallet linked yet
+                        </p>
+                    `}
+                    <button class="button" onclick="linkWallet()">
+                        ${userData.walletAddress ? 'Change Wallet' : 'Link Wallet'}
+                    </button>
+                </div>
+
+                <div class="card">
+                    <h2>🔔 Your Alerts (${alerts.length})</h2>
+                    ${alerts.length === 0 ? `
+                        <p style="text-align: center; color: var(--tg-theme-hint-color, #999999); padding: 20px;">
+                            No alerts yet. Create your first alert!
+                        </p>
+                    ` : alerts.map(alert => `
+                        <div class="alert-item">
+                            <div class="alert-header">
+                                <span class="alert-chain">${alert.chain}</span>
+                                <button style="background: none; border: none; font-size: 18px; cursor: pointer;" onclick="toggleAlert('${alert._id}')">
+                                    ${alert.active ? '✅' : '⏸️'}
+                                </button>
+                            </div>
+                            <div class="alert-amount">${alert.minAmount}+ ${alert.symbol}</div>
+                            <div class="alert-wallet">${alert.walletAddress}</div>
+                        </div>
+                    `).join('')}
+                    <button class="button" onclick="createAlert()" ${alerts.length >= (userData.limits?.maxAlerts || 5) ? 'disabled style="opacity: 0.5;"' : ''}>
+                        ➕ Create New Alert
+                    </button>
+                </div>
+
+                <div class="card">
+                    <h2>⚙️ Settings</h2>
+                    <button class="button secondary" onclick="showPreferences()">
+                        🎨 Preferences
+                    </button>
+                    <button class="button secondary" onclick="showTierLimits()">
+                        📊 Tier Limits
+                    </button>
+                </div>
+            `;
+        }
+
+        // Link wallet
+        function linkWallet() {
+            // Show wallet linking interface
+            showContent(`
+                <div class="card">
+                    <h2>💼 Link Wallet</h2>
+                    <p style="margin-bottom: 16px; color: var(--tg-theme-hint-color, #999999);">
+                        Enter your wallet address to receive whale alerts
+                    </p>
+                    <input
+                        type="text"
+                        id="walletInput"
+                        placeholder="0x..."
+                        style="width: 100%; padding: 12px; border: 1px solid var(--tg-theme-hint-color, #999999); border-radius: 8px; margin-bottom: 12px; font-size: 14px;"
+                    />
+                    <button class="button" onclick="submitWallet()">Link Wallet</button>
+                    <button class="button secondary" onclick="loadProfile()">Cancel</button>
+                </div>
+            `);
+        }
+
+        // Submit wallet
+        async function submitWallet() {
+            const walletAddress = document.getElementById('walletInput').value.trim();
+
+            if (!walletAddress) {
+                showError('Please enter a wallet address');
+                return;
+            }
+
+            try {
+                await axios.post(`${API_BASE}/user/wallet`,
+                    { walletAddress },
+                    { headers: getAuthHeaders() }
+                );
+                showSuccess('Wallet linked successfully!');
+                await loadProfile();
+            } catch (error) {
+                console.error('Error linking wallet:', error);
+                showError(error.response?.data?.error || 'Failed to link wallet');
+            }
+        }
+
+        // Create alert
+        function createAlert() {
+            showContent(`
+                <div class="card">
+                    <h2>➕ Create Alert</h2>
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; margin-bottom: 4px; font-size: 14px;">Chain</label>
+                        <select id="chainSelect" style="width: 100%; padding: 12px; border: 1px solid var(--tg-theme-hint-color, #999999); border-radius: 8px;">
+                            <option value="ethereum">Ethereum</option>
+                            <option value="base">Base</option>
+                            <option value="polygon">Polygon</option>
+                            <option value="arbitrum">Arbitrum</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom: 12px;">
+                        <label style="display: block; margin-bottom: 4px; font-size: 14px;">Wallet Address</label>
+                        <input
+                            type="text"
+                            id="alertWallet"
+                            placeholder="0x..."
+                            style="width: 100%; padding: 12px; border: 1px solid var(--tg-theme-hint-color, #999999); border-radius: 8px;"
+                        />
+                    </div>
+                    <div style="margin-bottom: 16px;">
+                        <label style="display: block; margin-bottom: 4px; font-size: 14px;">Min Amount (USD)</label>
+                        <input
+                            type="number"
+                            id="minAmount"
+                            placeholder="100000"
+                            style="width: 100%; padding: 12px; border: 1px solid var(--tg-theme-hint-color, #999999); border-radius: 8px;"
+                        />
+                    </div>
+                    <button class="button" onclick="submitAlert()">Create Alert</button>
+                    <button class="button secondary" onclick="loadProfile()">Cancel</button>
+                </div>
+            `);
+        }
+
+        // Submit alert
+        async function submitAlert() {
+            const chain = document.getElementById('chainSelect').value;
+            const walletAddress = document.getElementById('alertWallet').value.trim();
+            const minAmount = document.getElementById('minAmount').value;
+
+            if (!walletAddress || !minAmount) {
+                showError('Please fill all fields');
+                return;
+            }
+
+            try {
+                await axios.post(`${API_BASE}/user/alerts`,
+                    { chain, walletAddress, minAmount: parseFloat(minAmount) },
+                    { headers: getAuthHeaders() }
+                );
+                showSuccess('Alert created successfully!');
+                await loadProfile();
+            } catch (error) {
+                console.error('Error creating alert:', error);
+                showError(error.response?.data?.error || 'Failed to create alert');
+            }
+        }
+
+        // Toggle alert
+        async function toggleAlert(alertId) {
+            try {
+                await axios.patch(`${API_BASE}/user/alerts/${alertId}/toggle`, {},
+                    { headers: getAuthHeaders() }
+                );
+                await loadProfile();
+            } catch (error) {
+                console.error('Error toggling alert:', error);
+                showError('Failed to toggle alert');
+            }
+        }
+
+        // Show preferences
+        function showPreferences() {
+            showContent(`
+                <div class="card">
+                    <h2>🎨 Preferences</h2>
+                    <p style="color: var(--tg-theme-hint-color, #999999); margin-bottom: 16px;">
+                        Customize your notification preferences
+                    </p>
+                    <button class="button secondary" onclick="loadProfile()">Back</button>
+                </div>
+            `);
+        }
+
+        // Show tier limits
+        function showTierLimits() {
+            showContent(`
+                <div class="card">
+                    <h2>📊 Tier Limits</h2>
+                    <div style="font-size: 14px; line-height: 1.6;">
+                        <div style="margin-bottom: 12px;">
+                            <strong>Free:</strong> 5 alerts
+                        </div>
+                        <div style="margin-bottom: 12px;">
+                            <strong>Basic:</strong> 20 alerts
+                        </div>
+                        <div style="margin-bottom: 12px;">
+                            <strong>Pro:</strong> 100 alerts
+                        </div>
+                        <div>
+                            <strong>Enterprise:</strong> Unlimited alerts
+                        </div>
+                    </div>
+                    <button class="button secondary" style="margin-top: 16px;" onclick="loadProfile()">Back</button>
+                </div>
+            `);
+        }
+
+        // Show content helper
+        function showContent(html) {
+            document.getElementById('content').innerHTML = html;
+        }
+
+        // Show error
+        function showError(message) {
+            const errorDiv = document.createElement('div');
+            errorDiv.className = 'error';
+            errorDiv.textContent = message;
+            document.getElementById('content').insertBefore(errorDiv, document.getElementById('content').firstChild);
+            setTimeout(() => errorDiv.remove(), 5000);
+        }
+
+        // Show success
+        function showSuccess(message) {
+            const successDiv = document.createElement('div');
+            successDiv.className = 'success';
+            successDiv.textContent = message;
+            document.getElementById('content').insertBefore(successDiv, document.getElementById('content').firstChild);
+            setTimeout(() => successDiv.remove(), 3000);
+        }
+
+        // Initialize app
+        loadProfile();
+    </script>
+</body>
+</html>

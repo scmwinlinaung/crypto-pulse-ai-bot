@@ -1,0 +1,21 @@
+{
+  "name": "crypto-pulse-monorepo",
+  "version": "1.0.0",
+  "description": "Multi-chain DeFi monitoring bot with micro-service architecture",
+  "private": true,
+  "workspaces": [
+    "services/*"
+  ],
+  "scripts": {
+    "install:all": "npm install && npm install --workspace=services/worker && npm install --workspace=services/api",
+    "dev:worker": "npm run dev --workspace=services/worker",
+    "dev:api": "npm run dev --workspace=services/api",
+    "build": "npm run build --workspace=services/worker && npm run build --workspace=services/api",
+    "start:worker": "npm run start --workspace=services/worker",
+    "start:api": "npm run start --workspace=services/api"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}

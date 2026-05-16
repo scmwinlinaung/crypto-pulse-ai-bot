@@ -1,0 +1,71 @@
+services:
+  # MongoDB
+  mongodb:
+    image: mongo:7.0
+    container_name: cryptopulse-mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: cryptopulse
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - cryptopulse-network
+
+  # Redis
+  redis:
+    image: redis:7.2-alpine
+    container_name: cryptopulse-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    networks:
+      - cryptopulse-network
+
+  # API/Bot Service
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    container_name: cryptopulse-api
+    restart: unless-stopped
+    ports:
+      - "7070:3000"
+    env_file:
+      - .env
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/cryptopulse
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - cryptopulse-network
+
+  # Worker Service
+  worker:
+    build:
+      context: .
+      dockerfile: services/worker/Dockerfile
+    container_name: cryptopulse-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      - redis
+    networks:
+      - cryptopulse-network
+
+volumes:
+  mongodb_data:
+  redis_data:
+
+networks:
+  cryptopulse-network:
+    driver: bridge
