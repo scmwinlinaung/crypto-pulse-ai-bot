@@ -111,6 +111,15 @@ const userSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // Payment tracking
+  subscription: {
+    isActive: { type: Boolean, default: false },
+    paidUntil: { type: Date, default: null },
+    paymentMethod: { type: String, default: null }, // 'stripe', 'crypto', etc.
+    paymentId: { type: String, default: null },
+    amount: { type: Number, default: 0 }, // in cents
+    currency: { type: String, default: 'USD' }
+  },
   // Array of configured alerts
   alerts: {
     type: [alertSchema],
@@ -198,19 +207,36 @@ userSchema.virtual('activeAlertsCount').get(function() {
   return this.alerts.filter(a => a.isActive).length;
 });
 
+// Virtual for checking if user has active subscription
+userSchema.virtual('hasActiveSubscription').get(function() {
+  if (!this.subscription || !this.subscription.isActive) return false;
+  if (this.subscription.paidUntil && new Date() > this.subscription.paidUntil) return false;
+  return true;
+});
+
 // Method to check if user can add more alerts
 userSchema.methods.canAddAlert = function() {
   const tierLimits = {
-    [PREMIUM_TIERS.FREE]: 3,
-    [PREMIUM_TIERS.BASIC]: 10,
-    [PREMIUM_TIERS.PRO]: 50,
+    [PREMIUM_TIERS.FREE]: 3, // 3 alerts per month
+    [PREMIUM_TIERS.BASIC]: 10, // 10 alerts per month
+    [PREMIUM_TIERS.PRO]: 50, // 50 alerts per month
     [PREMIUM_TIERS.ENTERPRISE]: -1 // unlimited
   };
 
   const maxAlerts = tierLimits[this.premiumTier] || 3;
   if (maxAlerts === -1) return true;
 
-  return this.activeAlertsCount < maxAlerts;
+  // Check monthly limit for all tiers
+  const now = new Date();
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  // Count alerts created this month
+  const alertsThisMonth = this.alerts.filter(alert => {
+    const createdAt = alert.createdAt || new Date();
+    return createdAt >= startOfMonth;
+  }).length;
+
+  return alertsThisMonth < maxAlerts;
 };
 
 // Method to add an alert

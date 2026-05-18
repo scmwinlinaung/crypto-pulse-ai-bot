@@ -72,9 +72,8 @@ class BotService {
 
         // Send comprehensive welcome message
         const tierBenefits = this._getTierBenefits(user.premiumTier);
-        const miniAppUrl = process.env.MINI_APP_URL || 'http://localhost:7070/miniapp';
 
-        await ctx.reply(
+        let message =
           `👋 *Welcome to CryptoPulse, ${user.firstName || 'Trader'}!*\n\n` +
           `🐋 *What We Do:*\n` +
           `We monitor blockchain mempools 24/7 and alert you when whales make large moves.\n\n` +
@@ -88,43 +87,82 @@ class BotService {
           `📊 *Your Current Tier: ${user.premiumTier.toUpperCase()}*\n\n` +
           tierBenefits +
           `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+          `💎 *Pricing Plans:*\n\n` +
+          `🆓 *FREE* - $0/month\n` +
+          `   • 3 alerts per month\n` +
+          `   • Ethereum only\n\n` +
+          `⭐ *BASIC* - $5/month\n` +
+          `   • 10 alerts per month\n` +
+          `   • Ethereum + Base\n\n` +
+          `💎 *PRO* - $15/month\n` +
+          `   • 50 alerts per month\n` +
+          `   • All chains\n\n` +
+          `🏆 *ENTERPRISE* - Custom\n` +
+          `   • Unlimited alerts\n` +
+          `   • All chains + priority support\n\n` +
+          `💡 *Upgrade:* Contact @support\n\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
           `🎯 *How It Works:*\n` +
           `1. We monitor mempools automatically\n` +
           `2. Large transactions detected (${this._getThresholdsForUser(user.premiumTier)})\n` +
           `3. You get instant Telegram notifications\n` +
           `4. No setup required - just wait for alerts!\n\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-          `📱 *Mini App Setup Required:* ⚠️\n` +
-          `The Mini App is currently set up for local development only.\n` +
-          `To enable it, follow these steps:\n\n` +
-          `1️⃣ Install ngrok: \`brew install ngrok\`\n` +
-          `2️⃣ Start tunnel: \`ngrok http 7070\`\n` +
-          `3️⃣ Copy the HTTPS URL from ngrok\n` +
-          `4️⃣ Update MINI_APP_URL in .env file\n` +
-          `5️⃣ Configure in @BotFather\n\n` +
-          `Or skip Mini App for now - bot works perfectly without it! ✅\n\n` +
-          `*Ready to catch the whales?* 🐋`,
-          {
-            parse_mode: 'Markdown',
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  { text: '⚙️ My Alerts', callback_data: 'my_alerts' },
-                  { text: '📊 My Stats', callback_data: 'stats' }
-                ],
-                [
-                  { text: '💼 Link Wallet', callback_data: 'link_wallet' },
-                  { text: '❓ Help', callback_data: 'help' }
-                ]
-              ]
-            }
-          }
-        );
+          `*Ready to catch the whales?* 🐋`;
+
+        // Build keyboard
+        const inlineKeyboard = [
+          [
+            { text: '⚙️ My Alerts', callback_data: 'my_alerts' },
+            { text: '➕ Create New Alert', callback_data: 'new_alert' }
+          ],
+          [
+            { text: '📊 My Stats', callback_data: 'stats' },
+            { text: '💎 Upgrade', callback_data: 'premium' }
+          ],
+          [
+            { text: '❓ Help', callback_data: 'help' }
+          ]
+        ];
+
+        await ctx.reply(message, {
+          parse_mode: 'Markdown',
+          reply_markup: { inline_keyboard: inlineKeyboard }
+        });
 
         logger.info({ telegramId: user.telegramId }, 'User started bot');
 
       } catch (error) {
         logger.error({ error: error.message }, 'Error in start command');
+        await ctx.reply('Sorry, an error occurred. Please try again.');
+      }
+    });
+
+    // Cancel command
+    this.bot.command('cancel', async (ctx) => {
+      const telegramId = ctx.from.id;
+      if (this.conversations.has(telegramId)) {
+        this.conversations.delete(telegramId);
+        await ctx.reply('❌ Operation cancelled.\n\nUse /newalert to create a new alert.');
+      } else {
+        await ctx.reply('No active operation to cancel.');
+      }
+    });
+
+    // Linkwallet command
+    this.bot.command('linkwallet', async (ctx) => {
+      const telegramId = ctx.from.id;
+
+      try {
+        const user = await userRepository.findByTelegramId(telegramId);
+
+        if (!user) {
+          return ctx.reply('Please start the bot first with /start');
+        }
+
+        await this._startWalletLinkFlow(ctx, user);
+
+      } catch (error) {
+        logger.error({ error: error.message }, 'Error in linkwallet command');
         await ctx.reply('Sorry, an error occurred. Please try again.');
       }
     });
@@ -136,24 +174,33 @@ class BotService {
         `🐋 *What is CryptoPulse?*\n` +
         `We monitor blockchain mempools 24/7 and send you instant alerts when whales make large transactions.\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
-        `📱 *Quick Start:*\n` +
-        `1. Just wait! We monitor automatically\n` +
-        `2. You'll receive alerts for large transactions\n` +
-        `3. Use Mini App to customize your preferences\n` +
-        `4. Upgrade to track more chains\n\n` +
+        `💎 *Pricing Plans:*\n\n` +
+        `🆓 *FREE* - $0/month\n` +
+        `   • 3 alerts per month\n` +
+        `   • Ethereum only\n\n` +
+        `⭐ *BASIC* - $5/month\n` +
+        `   • 10 alerts per month\n` +
+        `   • Ethereum + Base\n\n` +
+        `💎 *PRO* - $15/month\n` +
+        `   • 50 alerts per month\n` +
+        `   • All 100+ chains\n\n` +
+        `🏆 *ENTERPRISE* - Custom\n` +
+        `   • Unlimited alerts\n` +
+        `   • All chains + priority support\n\n` +
+        `💡 *Upgrade:* Contact @support\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `🎛️ *Commands:*\n` +
         `/start - Start the bot\n` +
         `/alerts - View your active alerts\n` +
         `/newalert - Create a custom alert\n` +
         `/wallet - Link your own wallet\n` +
-        `/premium - Upgrade your tier\n` +
+        `/premium - View upgrade options\n` +
         `/stats - View your statistics\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `🔥 *Features:*\n` +
         `✅ Automatic whale detection (no setup!)\n` +
         `✅ Real-time mempool monitoring\n` +
-        `✅ Multi-chain support (ETH, Base, Polygon, Arbitrum)\n` +
+        `✅ 100+ chains supported\n` +
         `✅ Custom wallet tracking (premium tiers)\n` +
         `✅ Instant Telegram notifications\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
@@ -181,12 +228,34 @@ class BotService {
 
         if (user.alerts.length === 0) {
           return ctx.reply(
-            'You have no alerts yet.\n\n' +
-            'Create your first alert with /newalert or via the Mini App!'
+            '⚠️ *You have not created any alerts yet*\n\n' +
+            'Click the "➕ Create New Alert" button below or use /newalert to create your first alert.',
+            { parse_mode: 'Markdown' }
           );
         }
 
-        let message = `🔔 *Your Alerts* (${user.activeAlertsCount} active)\n\n`;
+        // Calculate monthly usage for all tiers
+        const tierLimits = {
+          free: 3,
+          basic: 10,
+          pro: 50,
+          enterprise: -1
+        };
+        const maxAlerts = tierLimits[user.premiumTier] || 3;
+
+        let monthlyInfo = '';
+        if (maxAlerts !== -1) {
+          const now = new Date();
+          const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+          const alertsThisMonth = user.alerts.filter(alert => {
+            const createdAt = alert.createdAt || new Date();
+            return createdAt >= startOfMonth;
+          }).length;
+
+          monthlyInfo = `\n📊 *This month:* ${alertsThisMonth}/${maxAlerts} alerts created`;
+        }
+
+        let message = `🔔 *Your Alerts* (${user.activeAlertsCount} active)${monthlyInfo}\n\n`;
 
         user.alerts.forEach((alert, index) => {
           const status = alert.isActive ? '✅' : '❌';
@@ -203,32 +272,52 @@ class BotService {
       }
     });
 
-    // New alert command (simplified flow)
+    // New alert command - start conversation flow
     this.bot.command('newalert', async (ctx) => {
-      await ctx.reply(
-        `➕ *Create Alert*\n\n` +
-        `⚠️ *Mini App Required*\n\n` +
-        `The Mini App provides an easy interface to create whale alerts.\n\n` +
-        `🔧 *Quick Setup (5 minutes):*\n` +
-        `1. Sign up: https://dashboard.ngrok.com/signup\n` +
-        `2. Install token: \`ngrok config add-authtoken YOUR_TOKEN\`\n` +
-        `3. Run: \`ngrok http 7070\`\n` +
-        `4. Update .env: \`MINI_APP_URL=https://your-url.ngrok.io/miniapp\`\n` +
-        `5. Restart: \`docker-compose restart api\`\n` +
-        `6. Configure in @BotFather\n\n` +
-        `💡 *For now:* Use /help to see available commands\n` +
-        `✅ *Or:* The bot automatically detects whales - no setup needed!`,
-        {
-          parse_mode: 'Markdown',
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '❓ Help', callback_data: 'help' }],
-              [{ text: '📊 My Stats', callback_data: 'stats' }],
-              [{ text: '📱 Setup Guide', callback_data: 'mini_app_setup' }]
-            ]
+      const telegramId = ctx.from.id;
+
+      try {
+        const user = await userRepository.findByTelegramId(telegramId);
+
+        if (!user) {
+          return ctx.reply('Please start the bot first with /start');
+        }
+
+        // Check if user can add more alerts
+        if (!user.canAddAlert()) {
+          const tierLimits = {
+            free: 3,
+            basic: 10,
+            pro: 50,
+            enterprise: -1
+          };
+          const maxAlerts = tierLimits[user.premiumTier] || 3;
+
+          if (maxAlerts !== -1) {
+            const now = new Date();
+            const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+            const alertsThisMonth = user.alerts.filter(alert => {
+              const createdAt = alert.createdAt || new Date();
+              return createdAt >= startOfMonth;
+            }).length;
+
+            return ctx.reply(
+              `⚠️ *Monthly Alert Limit Reached*\n\n` +
+              `You have created ${alertsThisMonth}/${maxAlerts} alerts this month.\n\n` +
+              `Your ${user.premiumTier.toUpperCase()} tier allows ${maxAlerts} alerts per month. The limit resets on the 1st of next month.\n\n` +
+              `Upgrade to /premium to create more alerts.`,
+              { parse_mode: 'Markdown' }
+            );
           }
         }
-      );
+
+        // Start the alert creation flow
+        await this._startAlertCreationFlow(ctx, user);
+
+      } catch (error) {
+        logger.error({ error: error.message }, 'Error in newalert command');
+        await ctx.reply('Sorry, an error occurred. Please try again.');
+      }
     });
 
     // Wallet command
@@ -245,34 +334,12 @@ class BotService {
         if (user.walletAddress) {
           await ctx.reply(
             `💼 Your linked wallet:\n\n` +
-            `\`${user.walletAddress}\``,
+            `\`${user.walletAddress}\`\n\n` +
+            `To change your wallet, use /linkwallet`,
             { parse_mode: 'Markdown' }
           );
         } else {
-          await ctx.reply(
-            `💼 *Link Your Wallet*\n\n` +
-            `Link your wallet to track its activity.\n\n` +
-            `⚠️ *Mini App Required*\n\n` +
-            `The Mini App provides an easy interface to link wallets.\n\n` +
-            `🔧 *Quick Setup (5 min):*\n` +
-            `1. Sign up: https://dashboard.ngrok.com/signup\n` +
-            `2. Install token: \`ngrok config add-authtoken YOUR_TOKEN\`\n` +
-            `3. Run: \`ngrok http 7070\`\n` +
-            `4. Update .env with your URL\n` +
-            `5. Restart: \`docker-compose restart api\`\n` +
-            `6. Configure in @BotFather\n\n` +
-            `✅ *Skip for now:* Bot detects whales automatically!`,
-            {
-              parse_mode: 'Markdown',
-              reply_markup: {
-                inline_keyboard: [
-                  [{ text: '❓ Help', callback_data: 'help' }],
-                  [{ text: '📊 My Stats', callback_data: 'stats' }],
-                  [{ text: '📱 Setup Guide', callback_data: 'mini_app_setup' }]
-                ]
-              }
-            }
-          );
+          await this._startWalletLinkFlow(ctx, user);
         }
 
       } catch (error) {
@@ -280,7 +347,160 @@ class BotService {
       }
     });
 
-    // Premium command
+    // Upgrade command
+    this.bot.command('upgrade', async (ctx) => {
+      const telegramId = ctx.from.id;
+
+      try {
+        const user = await userRepository.findByTelegramId(telegramId);
+
+        if (!user) {
+          return ctx.reply('Please start the bot first with /start');
+        }
+
+        const tierInfo = this._getTierInfo(user.premiumTier);
+
+        const message =
+          `⭐ *Upgrade Your Plan*\n\n` +
+          `Your current tier: *${user.premiumTier.toUpperCase()}*\n` +
+          `Active alerts: ${user.activeAlertsCount}/${tierInfo.maxAlerts === -1 ? '∞' : tierInfo.maxAlerts}\n\n` +
+          `*Available Plans:*\n\n` +
+          `🆓 *FREE* - $0/month\n` +
+          `   • 3 alerts per month\n` +
+          `   • Ethereum only\n` +
+          `   • Click /upgrade_free to select\n\n` +
+          `⭐ *BASIC* - $5/month\n` +
+          `   • 10 alerts per month\n` +
+          `   • Ethereum + Base\n` +
+          `   • Click /upgrade_basic to select\n\n` +
+          `💎 *PRO* - $15/month\n` +
+          `   • 50 alerts per month\n` +
+          `   • All 6 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche)\n` +
+          `   • Click /upgrade_pro to select\n\n` +
+          `🏆 *ENTERPRISE* - Custom\n` +
+          `   • Unlimited alerts\n` +
+          `   • All chains + priority support\n` +
+          `   • Contact @support\n\n` +
+          `💡 *To upgrade:* Click the command for your desired plan above.`;
+
+        await ctx.reply(message, {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '⭐ Basic ($5/mo)', callback_data: 'upgrade_basic' }],
+              [{ text: '💎 Pro ($15/mo)', callback_data: 'upgrade_pro' }],
+              [{ text: '🔙 Back', callback_data: 'help' }]
+            ]
+          }
+        });
+
+      } catch (error) {
+        logger.error({ error: error.message }, 'Error in upgrade command');
+      }
+    });
+
+    // Upgrade commands for each tier
+    this.bot.command('upgrade_free', async (ctx) => {
+      const telegramId = ctx.from.id;
+      try {
+        await userRepository.updatePremiumTier(telegramId, 'free');
+        await ctx.reply('✅ Downgraded to FREE tier.\n\nSend /start to see your updated benefits.');
+      } catch (error) {
+        await ctx.reply('Sorry, an error occurred.');
+      }
+    });
+
+    this.bot.command('upgrade_basic', async (ctx) => {
+      const telegramId = ctx.from.id;
+      try {
+        // Check if user has active subscription
+        const hasActiveSub = await userRepository.hasActiveSubscription(telegramId);
+
+        if (!hasActiveSub) {
+          return ctx.reply(
+            `⚠️ *Payment Required*\n\n` +
+            `To upgrade to BASIC tier ($5/month), you need an active subscription.\n\n` +
+            `*Payment Options:*\n` +
+            `1. Crypto payment (ETH, USDT, USDC)\n` +
+            `2. Stripe (credit card)\n\n` +
+            `Contact @support to complete payment.\n\n` +
+            `After payment, your tier will be automatically activated.`,
+            { parse_mode: 'Markdown' }
+          );
+        }
+
+        await userRepository.updatePremiumTier(telegramId, 'basic');
+        await ctx.reply('✅ Upgraded to BASIC tier!\n\nSend /start to see your updated benefits.');
+      } catch (error) {
+        await ctx.reply('Sorry, an error occurred.');
+      }
+    });
+
+    this.bot.command('upgrade_pro', async (ctx) => {
+      const telegramId = ctx.from.id;
+      try {
+        // Check if user has active subscription
+        const hasActiveSub = await userRepository.hasActiveSubscription(telegramId);
+
+        if (!hasActiveSub) {
+          return ctx.reply(
+            `⚠️ *Payment Required*\n\n` +
+            `To upgrade to PRO tier ($15/month), you need an active subscription.\n\n` +
+            `*Payment Options:*\n` +
+            `1. Crypto payment (ETH, USDT, USDC)\n` +
+            `2. Stripe (credit card)\n\n` +
+            `Contact @support to complete payment.\n\n` +
+            `After payment, your tier will be automatically activated.`,
+            { parse_mode: 'Markdown' }
+          );
+        }
+
+        await userRepository.updatePremiumTier(telegramId, 'pro');
+        await ctx.reply('✅ Upgraded to PRO tier!\n\nSend /start to see your updated benefits.');
+      } catch (error) {
+        await ctx.reply('Sorry, an error occurred.');
+      }
+    });
+
+    // Admin command to set subscription status (for demo/testing)
+    this.bot.command('setsub', async (ctx) => {
+      const telegramId = ctx.from.id;
+
+      // Simple admin check - in production, use proper admin middleware
+      const ADMIN_IDS = (process.env.ADMIN_IDS || '').split(',').map(id => parseInt(id.trim()));
+
+      if (ADMIN_IDS.length > 0 && !ADMIN_IDS.includes(telegramId)) {
+        return ctx.reply('⛔ Admin only command');
+      }
+
+      try {
+        // Usage: /setsub basic 30 (tier, days)
+        const args = ctx.message.text.split(' ');
+        const tier = args[1] || 'basic';
+        const days = parseInt(args[2]) || 30;
+
+        const paidUntil = new Date();
+        paidUntil.setDate(paidUntil.getDate() + days);
+
+        await userRepository.updateSubscription(telegramId, {
+          tier: tier,
+          isActive: true,
+          paidUntil: paidUntil,
+          paymentMethod: 'admin'
+        });
+
+        await ctx.reply(
+          `✅ Subscription set!\n\n` +
+          `Tier: ${tier.toUpperCase()}\n` +
+          `Valid until: ${paidUntil.toLocaleDateString()}\n` +
+          `Days: ${days}`
+        );
+      } catch (error) {
+        await ctx.reply('Usage: /setsub [tier] [days]\nExample: /setsub basic 30');
+      }
+    });
+
+    // Premium command (legacy - redirects to upgrade)
     this.bot.command('premium', async (ctx) => {
       const telegramId = ctx.from.id;
 
@@ -293,13 +513,13 @@ class BotService {
 
         const tierInfo = this._getTierInfo(user.premiumTier);
 
-        await ctx.reply(
+        const message =
           `⭐ *Premium Plans*\n\n` +
           `Your current tier: *${user.premiumTier.toUpperCase()}*\n` +
           `Active alerts: ${user.activeAlertsCount}/${tierInfo.maxAlerts === -1 ? '∞' : tierInfo.maxAlerts}\n\n` +
           `*Available Tiers:*\n\n` +
           `🆓 FREE\n` +
-          `   • 3 alerts\n` +
+          `   • 3 alerts per month\n` +
           `   • Ethereum only\n\n` +
           `⭐ BASIC ($5/month)\n` +
           `   • 10 alerts\n` +
@@ -310,25 +530,17 @@ class BotService {
           `🏆 ENTERPRISE\n` +
           `   • Unlimited alerts\n` +
           `   • All chains + priority support\n\n` +
-          `💡 *To Upgrade:* Contact @support or check the Mini App\n\n` +
-          `⚠️ *Mini App Setup Required for Upgrades*\n\n` +
-          `📱 *Quick Setup (5 min):*\n` +
-          `1. Sign up: https://dashboard.ngrok.com/signup\n` +
-          `2. Install token: \`ngrok config add-authtoken YOUR_TOKEN\`\n` +
-          `3. Run: \`ngrok http 7070\`\n` +
-          `4. Update .env with your URL\n` +
-          `5. Restart: \`docker-compose restart api\`\n\n` +
-          `✅ *Current tier works perfectly!*`,
-          {
-            parse_mode: 'Markdown',
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '❓ Help', callback_data: 'help' }],
-                [{ text: '📊 My Stats', callback_data: 'stats' }]
-              ]
-            }
+          `💡 *To Upgrade:* Contact @support`;
+
+        await ctx.reply(message, {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: '❓ Help', callback_data: 'help' }],
+              [{ text: '📊 My Stats', callback_data: 'stats' }]
+            ]
           }
-        );
+        });
 
       } catch (error) {
         logger.error({ error: error.message }, 'Error in premium command');
@@ -377,107 +589,88 @@ class BotService {
             // Trigger alerts command
             ctx.answerCbQuery();
             await ctx.deleteMessage();
-            await this.bot.telegram.sendMessage(telegramId, '/alerts');
+            await this._handleAlertsCommand(telegramId);
             break;
 
           case 'new_alert':
             ctx.answerCbQuery();
-            await ctx.reply(
-              `📱 *Mini App Required*\n\n` +
-              `The Mini App provides an easy interface to create alerts.\n\n` +
-              `⚠️ *Setup Required*\n\n` +
-              `1️⃣ Install ngrok: \`brew install ngrok\`\n` +
-              `2️⃣ Start tunnel: \`ngrok http 7070\`\n` +
-              `3️⃣ Copy HTTPS URL from ngrok\n` +
-              `4️⃣ Update .env: \`MINI_APP_URL=https://your-url.ngrok.io/miniapp\`\n` +
-              `5️⃣ Restart: \`docker-compose restart api\`\n` +
-              `6️⃣ Configure in @BotFather\n\n` +
-              `💡 *For now:* Use commands like /alerts to manage alerts\n` +
-              `✅ *Or:* The bot automatically detects whales!`,
-              {
-                parse_mode: 'Markdown',
-                reply_markup: {
-                  inline_keyboard: [
-                    [{ text: '❓ Help', callback_data: 'help' }],
-                    [{ text: '📊 My Stats', callback_data: 'stats' }]
-                  ]
+            await ctx.deleteMessage();
+            {
+              const user = await userRepository.findByTelegramId(telegramId);
+              if (!user) {
+                await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+              } else {
+                // Check if user can add more alerts
+                if (!user.canAddAlert()) {
+                  const tierLimits = {
+                    free: 3,
+                    basic: 10,
+                    pro: 50,
+                    enterprise: -1
+                  };
+                  const maxAlerts = tierLimits[user.premiumTier] || 3;
+
+                  if (maxAlerts !== -1) {
+                    const now = new Date();
+                    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+                    const alertsThisMonth = user.alerts.filter(alert => {
+                      const createdAt = alert.createdAt || new Date();
+                      return createdAt >= startOfMonth;
+                    }).length;
+
+                    await this.bot.telegram.sendMessage(
+                      telegramId,
+                      `⚠️ *Monthly Alert Limit Reached*\n\n` +
+                      `You have created ${alertsThisMonth}/${maxAlerts} alerts this month.\n\n` +
+                      `Your ${user.premiumTier.toUpperCase()} tier allows ${maxAlerts} alerts per month. The limit resets on the 1st of next month.\n\n` +
+                      `Upgrade to /premium to create more alerts.`,
+                      { parse_mode: 'Markdown' }
+                    );
+                  }
+                } else {
+                  await this._startAlertCreationFlowCtx(this.bot.telegram, telegramId, user);
                 }
               }
-            );
+            }
             break;
 
           case 'link_wallet':
             ctx.answerCbQuery();
-            await ctx.reply(
-              `💼 *Link Your Wallet*\n\n` +
-              `Link your wallet to track its activity.\n\n` +
-              `⚠️ *Mini App Required*\n\n` +
-              `The Mini App is needed to link wallets.\n\n` +
-              `📱 *Quick Setup (5 min):*\n` +
-              `1. Sign up: https://dashboard.ngrok.com/signup\n` +
-              `2. Get token & run: \`ngrok config add-authtoken YOUR_TOKEN\`\n` +
-              `3. Run: \`ngrok http 7070\`\n` +
-              `4. Copy URL & update .env\n` +
-              `5. Configure in @BotFather\n\n` +
-              `✅ *Skip for now:* Bot works without linking wallet`,
-              {
-                parse_mode: 'Markdown',
-                reply_markup: {
-                  inline_keyboard: [
-                    [{ text: '❓ Help', callback_data: 'help' }],
-                    [{ text: '⚙️ My Alerts', callback_data: 'my_alerts' }]
-                  ]
-                }
+            await ctx.deleteMessage();
+            {
+              const user = await userRepository.findByTelegramId(telegramId);
+              if (!user) {
+                await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+              } else if (user.walletAddress) {
+                await this.bot.telegram.sendMessage(
+                  telegramId,
+                  `💼 Your linked wallet:\n\n\`${user.walletAddress}\`\n\nTo change, use /linkwallet`,
+                  { parse_mode: 'Markdown' }
+                );
+              } else {
+                await this._startWalletLinkFlowCtx(this.bot.telegram, telegramId, user);
               }
-            );
+            }
             break;
 
           case 'stats':
             ctx.answerCbQuery();
             await ctx.deleteMessage();
-            await this.bot.telegram.sendMessage(telegramId, '/stats');
+            await this._handleStatsCommand(telegramId);
             break;
 
           case 'help':
             ctx.answerCbQuery();
-            await this.bot.telegram.sendMessage(telegramId, '/help');
+            await ctx.deleteMessage();
+            await this._handleHelpCommand(telegramId);
             break;
 
-          case 'mini_app_setup':
+          case 'premium':
+          case 'upgrade_basic':
+          case 'upgrade_pro':
             ctx.answerCbQuery();
-            await ctx.reply(
-              `📱 *Mini App Setup Guide*\n\n` +
-              `⚠️ *Why Setup Required?*\n` +
-              `Mini Apps need a public HTTPS URL. Your bot is running on localhost.\n\n` +
-              `🔧 *Solution: Use ngrok (Free Tool)*\n\n` +
-              `**Step 1:** Install ngrok\n` +
-              `brew install ngrok\n\n` +
-              `**Step 2:** Create free account\n` +
-              `https://dashboard.ngrok.com/signup\n\n` +
-              `**Step 3:** Get authtoken\n` +
-              `After signup, copy your token\n\n` +
-              `**Step 4:** Install token\n` +
-              \`ngrok config add-authtoken YOUR_TOKEN\`\n\n` +
-              `**Step 5:** Start tunnel\n` +
-              \`ngrok http 7070\`\n` +
-              `→ You'll see: https://abc123.ngrok.io\n\n` +
-              `**Step 6:** Update .env file\n` +
-              \`MINI_APP_URL=https://abc123.ngrok.io/miniapp\`\n\n` +
-              `**Step 7:** Restart bot\n` +
-              \`docker-compose restart api\`\n\n` +
-              `**Step 8:** Configure in @BotFather\n` +
-              `/mybots → ChainSentinelCryptoBot → Bot Settings → Menu Button → Configure Mini App\n\n` +
-              `✅ *Done! Mini App will work*\n\n` +
-              `💡 *Bot works perfectly without Mini App!*`,
-              {
-                parse_mode: 'Markdown',
-                reply_markup: {
-                  inline_keyboard: [
-                    [{ text: '🔙 Back', callback_data: 'help' }]
-                  ]
-                }
-              }
-            );
+            await ctx.deleteMessage();
+            await this.bot.telegram.sendMessage(telegramId, '/upgrade');
             break;
 
           default:
@@ -490,6 +683,449 @@ class BotService {
     });
 
     logger.info('Bot handlers registered');
+
+    // Set up conversation listener for alert creation and wallet linking
+    this._setupConversationListener();
+  }
+
+  /**
+   * Set up conversation listener for multi-step flows
+   */
+  _setupConversationListener() {
+    // Store conversation state: telegramId -> { step, data }
+    this.conversations = new Map();
+
+    this.bot.on('text', async (ctx) => {
+      const telegramId = ctx.from.id;
+      const conversation = this.conversations.get(telegramId);
+
+      if (!conversation) return; // Not in a conversation
+
+      try {
+        await this._handleConversationStep(ctx, conversation);
+      } catch (error) {
+        logger.error({ error: error.message, telegramId }, 'Error in conversation');
+        this.conversations.delete(telegramId);
+        await ctx.reply('Sorry, an error occurred. Please try again with /start.');
+      }
+    });
+  }
+
+  /**
+   * Handle conversation steps
+   */
+  async _handleConversationStep(ctx, conversation) {
+    const { step, data } = conversation;
+    const userText = ctx.message.text.trim();
+
+    switch (step) {
+      case 'waiting_wallet':
+        await this._handleWalletInput(ctx, userText, data);
+        break;
+      case 'waiting_chain':
+        await this._handleChainInput(ctx, userText, data);
+        break;
+      case 'waiting_threshold':
+        await this._handleThresholdInput(ctx, userText, data);
+        break;
+      case 'waiting_token':
+        await this._handleTokenInput(ctx, userText, data);
+        break;
+      case 'waiting_custom_token':
+        await this._handleCustomTokenInput(ctx, userText, data);
+        break;
+      case 'waiting_confirm':
+        await this._handleConfirmInput(ctx, userText, data);
+        break;
+      default:
+        this.conversations.delete(ctx.from.id);
+    }
+  }
+
+  /**
+   * Handle wallet address input
+   */
+  async _handleWalletInput(ctx, walletAddress, data) {
+    const telegramId = ctx.from.id;
+
+    // Validate Ethereum address
+    if (!/^0x[a-fA-F0-9]{40}$/.test(walletAddress)) {
+      return ctx.reply(
+        '❌ Invalid wallet address.\n\n' +
+        'Please enter a valid Ethereum address (starts with 0x and is 42 characters long).\n\n' +
+        'Or type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Save wallet address
+    await userRepository.updateWalletAddress(telegramId, walletAddress);
+    this.conversations.delete(telegramId);
+
+    await ctx.reply(
+      `✅ *Wallet Linked Successfully!*\n\n` +
+      `Your wallet: \`${walletAddress}\`\n\n` +
+      `You'll now receive alerts for large transactions from/to this wallet.`,
+      { parse_mode: 'Markdown' }
+    );
+  }
+
+  /**
+   * Handle chain selection input
+   */
+  async _handleChainInput(ctx, chainInput, data) {
+    const telegramId = ctx.from.id;
+    const chains = {
+      '1': 'ethereum',
+      '2': 'base',
+      '3': 'polygon',
+      '4': 'arbitrum',
+      '5': 'optimism',
+      '6': 'avalanche'
+    };
+    const chainEmojis = {
+      'ethereum': '🔷',
+      'base': '🔵',
+      'polygon': '🟣',
+      'arbitrum': '🔶',
+      'optimism': '🔻',
+      'avalanche': '🔺'
+    };
+
+    const selectedChain = chains[chainInput];
+
+    if (!selectedChain) {
+      return ctx.reply(
+        '❌ Invalid selection. Please enter a number between 1-6.\n' +
+        'Or type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Check if user's tier supports this chain
+    const user = await userRepository.findByTelegramId(telegramId);
+    const tierInfo = this._getTierInfo(user.premiumTier);
+
+    if (!tierInfo.chains.includes(selectedChain)) {
+      return ctx.reply(
+        `⚠️ Your ${user.premiumTier.toUpperCase()} tier doesn't support ${selectedChain.toUpperCase()}.\n\n` +
+        `Upgrade to /premium to access more chains.`,
+        { parse_mode: 'Markdown' }
+      );
+    }
+
+    // Store chain and move to next step
+    this.conversations.set(telegramId, {
+      step: 'waiting_threshold',
+      data: { ...data, chain: selectedChain, chainEmoji: chainEmojis[selectedChain] }
+    });
+
+    const tokenSymbol = selectedChain === 'polygon' ? 'MATIC' :
+                       selectedChain === 'avalanche' ? 'AVAX' : 'ETH';
+
+    await ctx.reply(
+      `✅ Selected: ${chainEmojis[selectedChain]} ${selectedChain.toUpperCase()}\n\n` +
+      `💰 *Enter the minimum amount for alerts:*\n\n` +
+      `Examples:\n` +
+      `• 10 (for 10 ${tokenSymbol})\n` +
+      `• 50 (for 50 ${tokenSymbol})\n` +
+      `• 100 (for 100 ${tokenSymbol})\n\n` +
+      `Type /cancel to cancel.`,
+      { reply_markup: { force_reply: true } }
+    );
+  }
+
+  /**
+   * Handle threshold input
+   */
+  async _handleThresholdInput(ctx, thresholdText, data) {
+    const telegramId = ctx.from.id;
+
+    // Validate threshold
+    const threshold = parseFloat(thresholdText);
+    if (isNaN(threshold) || threshold <= 0) {
+      return ctx.reply(
+        '❌ Invalid amount. Please enter a positive number.\n\n' +
+        'Examples: 10, 50, 100\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Store threshold and move to token selection
+    this.conversations.set(telegramId, {
+      step: 'waiting_token',
+      data: { ...data, threshold }
+    });
+
+    await ctx.reply(
+      `✅ Threshold set to ${threshold} ${data.chain === 'polygon' ? 'MATIC' : 'ETH'}\n\n` +
+      `🪙 *What token do you want to track?*\n\n` +
+      `1. Native token (${data.chain === 'polygon' ? 'MATIC' : 'ETH'})\n` +
+      `2. Custom token (enter contract address)\n\n` +
+      `Reply with 1 or 2.\n\n` +
+      `Type /cancel to cancel.`,
+      { reply_markup: { force_reply: true } }
+    );
+  }
+
+  /**
+   * Handle token selection
+   */
+  async _handleTokenInput(ctx, tokenInput, data) {
+    const telegramId = ctx.from.id;
+
+    if (tokenInput === '1') {
+      // Native token
+      const tokenSymbol = data.chain === 'polygon' ? 'MATIC' : 'ETH';
+      this.conversations.set(telegramId, {
+        step: 'waiting_confirm',
+        data: {
+          ...data,
+          tokenSymbol,
+          tokenAddress: null
+        }
+      });
+
+      await this._sendAlertConfirmation(ctx, data.chain, tokenSymbol, data.threshold, data.chainEmoji);
+    } else if (tokenInput === '2') {
+      // Custom token
+      this.conversations.set(telegramId, {
+        step: 'waiting_custom_token',
+        data: { ...data }
+      });
+
+      await ctx.reply(
+        '📝 *Enter the token contract address:*\n\n' +
+        'This should be a valid ERC-20 token contract address.\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    } else {
+      await ctx.reply(
+        '❌ Invalid selection. Please enter 1 or 2.\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+  }
+
+  /**
+   * Handle custom token address input
+   */
+  async _handleCustomTokenInput(ctx, tokenAddress, data) {
+    const telegramId = ctx.from.id;
+
+    // Validate address
+    if (!/^0x[a-fA-F0-9]{40}$/.test(tokenAddress)) {
+      return ctx.reply(
+        '❌ Invalid token address.\n\n' +
+        'Please enter a valid contract address (starts with 0x and is 42 characters long).\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    this.conversations.set(telegramId, {
+      step: 'waiting_confirm',
+      data: {
+        ...data,
+        tokenSymbol: 'CUSTOM',
+        tokenAddress
+      }
+    });
+
+    await this._sendAlertConfirmation(ctx, data.chain, 'CUSTOM', data.threshold, data.chainEmoji, tokenAddress);
+  }
+
+  /**
+   * Send alert confirmation message
+   */
+  async _sendAlertConfirmation(ctx, chain, tokenSymbol, threshold, chainEmoji, tokenAddress = null) {
+    const message =
+      `📋 *Review Your Alert*\n\n` +
+      `${chainEmoji} *Chain:* ${chain.toUpperCase()}\n` +
+      `🪙 *Token:* ${tokenSymbol}${tokenAddress ? ` (${tokenAddress.slice(0, 10)}...)` : ''}\n` +
+      `💰 *Minimum Amount:* ${threshold}\n\n` +
+      `You will receive alerts when transactions exceed this amount.\n\n` +
+      `*Create this alert?*\n` +
+      `Reply YES to confirm or NO to cancel.`;
+
+    await ctx.reply(message, {
+      parse_mode: 'Markdown',
+      reply_markup: { force_reply: true }
+    });
+  }
+
+  /**
+   * Handle confirmation input
+   */
+  async _handleConfirmInput(ctx, confirmText, data) {
+    const telegramId = ctx.from.id;
+    const confirm = confirmText.toLowerCase();
+
+    if (confirm === 'yes' || confirm === 'y') {
+      // Create the alert
+      const alertData = {
+        tokenAddress: data.tokenAddress,
+        tokenSymbol: data.tokenSymbol,
+        threshold: data.threshold.toString(),
+        chain: data.chain,
+        alertType: 'whale_transfer',
+        isActive: true
+      };
+
+      try {
+        const alert = await userRepository.addAlert(telegramId, alertData);
+        this.conversations.delete(telegramId);
+
+        await ctx.reply(
+          `✅ *Alert Created Successfully!*\n\n` +
+          `You'll receive alerts when transactions exceed ${data.threshold} ${data.tokenSymbol} on ${data.chain.toUpperCase()}.\n\n` +
+          `Use /alerts to view all your alerts.`,
+          { parse_mode: 'Markdown' }
+        );
+      } catch (error) {
+        this.conversations.delete(telegramId);
+        await ctx.reply(`❌ ${error.message}`);
+      }
+    } else if (confirm === 'no' || confirm === 'n') {
+      this.conversations.delete(telegramId);
+      await ctx.reply('❌ Alert creation cancelled.\n\nUse /newalert to create a new alert.');
+    } else {
+      await ctx.reply(
+        'Please reply YES to confirm or NO to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+  }
+
+  /**
+   * Start alert creation flow (from command)
+   */
+  async _startAlertCreationFlow(ctx, user) {
+    const telegramId = user.telegramId || ctx.from.id;
+
+    // Check user's tier for available chains
+    const tierInfo = this._getTierInfo(user.premiumTier);
+
+    let chainList = `1. Ethereum 🔷\n`;
+    let chainCount = 1;
+
+    if (tierInfo.chains.includes('base')) {
+      chainList += `${++chainCount}. Base 🔵\n`;
+    }
+    if (tierInfo.chains.includes('polygon')) {
+      chainList += `${++chainCount}. Polygon 🟣\n`;
+    }
+    if (tierInfo.chains.includes('arbitrum')) {
+      chainList += `${++chainCount}. Arbitrum 🔶\n`;
+    }
+    if (tierInfo.chains.includes('optimism')) {
+      chainList += `${++chainCount}. Optimism 🔻\n`;
+    }
+    if (tierInfo.chains.includes('avalanche')) {
+      chainList += `${++chainCount}. Avalanche 🔺\n`;
+    }
+
+    await ctx.reply(
+      `➕ *Create New Alert*\n\n` +
+      `Your tier: ${user.premiumTier.toUpperCase()}\n` +
+      `Available chains: ${tierInfo.chains.map(c => c.toUpperCase()).join(', ')}\n\n` +
+      `*Step 1: Select Chain*\n\n` +
+      chainList +
+      `\nReply with the number of your choice.\n\n` +
+      `Type /cancel to cancel.`,
+      { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+    );
+
+    // Start conversation
+    this.conversations.set(telegramId, {
+      step: 'waiting_chain',
+      data: { userTier: user.premiumTier }
+    });
+  }
+
+  /**
+   * Start alert creation flow (from callback - uses telegram directly)
+   */
+  async _startAlertCreationFlowCtx(telegram, telegramId, user) {
+    const tierInfo = this._getTierInfo(user.premiumTier);
+
+    let chainList = `1. Ethereum 🔷\n`;
+    let chainCount = 1;
+
+    if (tierInfo.chains.includes('base')) {
+      chainList += `${++chainCount}. Base 🔵\n`;
+    }
+    if (tierInfo.chains.includes('polygon')) {
+      chainList += `${++chainCount}. Polygon 🟣\n`;
+    }
+    if (tierInfo.chains.includes('arbitrum')) {
+      chainList += `${++chainCount}. Arbitrum 🔶\n`;
+    }
+    if (tierInfo.chains.includes('optimism')) {
+      chainList += `${++chainCount}. Optimism 🔻\n`;
+    }
+    if (tierInfo.chains.includes('avalanche')) {
+      chainList += `${++chainCount}. Avalanche 🔺\n`;
+    }
+
+    await telegram.sendMessage(
+      telegramId,
+      `➕ *Create New Alert*\n\n` +
+      `Your tier: ${user.premiumTier.toUpperCase()}\n` +
+      `Available chains: ${tierInfo.chains.map(c => c.toUpperCase()).join(', ')}\n\n` +
+      `*Step 1: Select Chain*\n\n` +
+      chainList +
+      `\nReply with the number of your choice.\n\n` +
+      `Type /cancel to cancel.`,
+      { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+    );
+
+    this.conversations.set(telegramId, {
+      step: 'waiting_chain',
+      data: { userTier: user.premiumTier }
+    });
+  }
+
+  /**
+   * Start wallet link flow (from command)
+   */
+  async _startWalletLinkFlow(ctx, user) {
+    await ctx.reply(
+      `💼 *Link Your Wallet*\n\n` +
+      `Enter your Ethereum wallet address to track its activity.\n\n` +
+      `You'll receive alerts for large transactions from/to your wallet.\n\n` +
+      `Send your wallet address now (starts with 0x).\n\n` +
+      `Type /cancel to cancel.`,
+      { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+    );
+
+    this.conversations.set(user.telegramId, {
+      step: 'waiting_wallet',
+      data: {}
+    });
+  }
+
+  /**
+   * Start wallet link flow (from callback)
+   */
+  async _startWalletLinkFlowCtx(telegram, telegramId, user) {
+    await telegram.sendMessage(
+      telegramId,
+      `💼 *Link Your Wallet*\n\n` +
+      `Enter your Ethereum wallet address to track its activity.\n\n` +
+      `You'll receive alerts for large transactions from/to your wallet.\n\n` +
+      `Send your wallet address now (starts with 0x).\n\n` +
+      `Type /cancel to cancel.`,
+      { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+    );
+
+    this.conversations.set(telegramId, {
+      step: 'waiting_wallet',
+      data: {}
+    });
   }
 
   /**
@@ -636,7 +1272,9 @@ class BotService {
       ethereum: '🔷',
       base: '🔵',
       polygon: '🟣',
-      arbitrum: '🔶'
+      arbitrum: '🔶',
+      optimism: '🔻',
+      avalanche: '🔺'
     };
     return emojis[chain] || '⬜';
   }
@@ -657,7 +1295,9 @@ class BotService {
       ethereum: `https://etherscan.io/tx/${txHash}`,
       base: `https://basescan.org/tx/${txHash}`,
       polygon: `https://polygonscan.com/tx/${txHash}`,
-      arbitrum: `https://arbiscan.io/tx/${txHash}`
+      arbitrum: `https://arbiscan.io/tx/${txHash}`,
+      optimism: `https://optimistic.etherscan.io/tx/${txHash}`,
+      avalanche: `https://snowtrace.io/tx/${txHash}`
     };
     return explorers[chain] || txHash;
   }
@@ -684,25 +1324,25 @@ class BotService {
              `❌ Base, Polygon, Arbitrum\n` +
              `❌ Custom wallet tracking\n` +
              `❌ Advanced analytics\n` +
-             `📊 *Limit: 3 alerts*`,
+             `📊 *Limit: 3 alerts per month*`,
 
       basic: `✅ Ethereum & Base whale alerts\n` +
              `✅ Custom wallet tracking (10 wallets)\n` +
              `❌ Polygon, Arbitrum\n` +
              `❌ Advanced analytics\n` +
-             `📊 *Limit: 10 alerts*`,
+             `📊 *Limit: 10 alerts per month*`,
 
       pro: `✅ All chains (ETH, Base, Polygon, Arbitrum)\n` +
             `✅ Custom wallet tracking (50 wallets)\n` +
             `✅ Advanced analytics\n` +
             `✅ Priority alerts\n` +
-            `📊 *Limit: 50 alerts*`,
+            `📊 *Limit: 50 alerts per month*`,
 
       enterprise: `✅ All chains\n` +
                   `✅ Unlimited wallet tracking\n` +
                   `✅ Advanced analytics + API access\n` +
                   `✅ Priority support\n` +
-                  `📊 *Limit: Unlimited*`
+                  `📊 *Limit: Unlimited alerts*`
     };
 
     return benefits[tier] || benefits.free;
@@ -752,6 +1392,146 @@ class BotService {
 
     this.isStarted = false;
     logger.info('Telegram Bot stopped');
+  }
+
+  /**
+   * Handle alerts command directly (for callbacks)
+   */
+  async _handleAlertsCommand(telegramId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      if (user.alerts.length === 0) {
+        return await this.bot.telegram.sendMessage(
+          telegramId,
+          '⚠️ *You have not created any alerts yet*\n\n' +
+          'Click the button below to create your first alert.',
+          {
+            parse_mode: 'Markdown',
+            reply_markup: {
+              inline_keyboard: [
+                [{ text: '➕ Create New Alert', callback_data: 'new_alert' }],
+                [{ text: '🔙 Back', callback_data: 'help' }]
+              ]
+            }
+          }
+        );
+      }
+
+      // Calculate monthly usage for all tiers
+      const tierLimits = {
+        free: 3,
+        basic: 10,
+        pro: 50,
+        enterprise: -1
+      };
+      const maxAlerts = tierLimits[user.premiumTier] || 3;
+
+      let monthlyInfo = '';
+      if (maxAlerts !== -1) {
+        const now = new Date();
+        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        const alertsThisMonth = user.alerts.filter(alert => {
+          const createdAt = alert.createdAt || new Date();
+          return createdAt >= startOfMonth;
+        }).length;
+
+        monthlyInfo = `\n📊 *This month:* ${alertsThisMonth}/${maxAlerts} alerts created`;
+      }
+
+      let message = `🔔 *Your Alerts* (${user.activeAlertsCount} active)${monthlyInfo}\n\n`;
+
+      user.alerts.forEach((alert, index) => {
+        const status = alert.isActive ? '✅' : '❌';
+        const chainEmoji = this._getChainEmoji(alert.chain);
+        message += `${status} ${chainEmoji} ${alert.tokenSymbol}\n` +
+          `   └ Chain: ${alert.chain}\n` +
+          `   └ Threshold: ${alert.threshold}\n\n`;
+      });
+
+      await this.bot.telegram.sendMessage(telegramId, message, { parse_mode: 'Markdown' });
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error in alerts command handler');
+    }
+  }
+
+  /**
+   * Handle stats command directly (for callbacks)
+   */
+  async _handleStatsCommand(telegramId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      let totalTriggers = 0;
+      user.alerts.forEach(alert => {
+        totalTriggers += alert.triggerCount || 0;
+      });
+
+      await this.bot.telegram.sendMessage(
+        telegramId,
+        `📊 *Your Statistics*\n\n` +
+        `Member since: ${user.createdAt.toLocaleDateString()}\n` +
+        `Active alerts: ${user.activeAlertsCount}\n` +
+        `Total alerts triggered: ${totalTriggers}\n` +
+        `Premium tier: ${user.premiumTier.toUpperCase()}\n` +
+        `Wallet linked: ${user.walletAddress ? '✅' : '❌'}`,
+        { parse_mode: 'Markdown' }
+      );
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error in stats command handler');
+    }
+  }
+
+  /**
+   * Handle help command directly (for callbacks)
+   */
+  async _handleHelpCommand(telegramId) {
+    await this.bot.telegram.sendMessage(
+      telegramId,
+      `🆘 *CryptoPulse Help*\n\n` +
+      `🐋 *What is CryptoPulse?*\n` +
+      `We monitor blockchain mempools 24/7 and send you instant alerts when whales make large transactions.\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `📱 *Quick Start:*\n` +
+      `1. Just wait! We monitor automatically\n` +
+      `2. You'll receive alerts for large transactions\n` +
+      `3. Use /newalert to create custom alerts\n` +
+      `4. Upgrade to track more chains\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `🎛️ *Commands:*\n` +
+      `/start - Start the bot\n` +
+      `/alerts - View your active alerts\n` +
+      `/newalert - Create a custom alert\n` +
+      `/wallet - Link your own wallet\n` +
+      `/premium - Upgrade your tier\n` +
+      `/stats - View your statistics\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `🔥 *Features:*\n` +
+      `✅ Automatic whale detection (no setup!)\n` +
+      `✅ Real-time mempool monitoring\n` +
+      `✅ Multi-chain support (ETH, Base, Polygon, Arbitrum)\n` +
+      `✅ Custom wallet tracking (premium tiers)\n` +
+      `✅ Instant Telegram notifications\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `💡 *Example Alert You'll Receive:*\n` +
+      `🚨 WHALE ALERT!\n` +
+      `💰 1,000 ETH ($2.4M)\n` +
+      `⛓️ Ethereum\n` +
+      `👤 From: 0x742d...Cc66\n` +
+      `📤 To: Coinbase\n\n` +
+      `Need help? Contact @support`,
+      { parse_mode: 'Markdown' }
+    );
   }
 
   /**

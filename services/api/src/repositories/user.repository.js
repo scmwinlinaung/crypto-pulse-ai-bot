@@ -214,6 +214,53 @@ class UserRepository {
   }
 
   /**
+   * Update user's subscription payment status
+   */
+  async updateSubscription(telegramId, subscriptionData) {
+    const user = await this.findByTelegramId(telegramId);
+    if (!user) {
+      throw new Error('User not found');
+    }
+
+    user.subscription = {
+      isActive: subscriptionData.isActive || false,
+      paidUntil: subscriptionData.paidUntil || null,
+      paymentMethod: subscriptionData.paymentMethod || null,
+      paymentId: subscriptionData.paymentId || null,
+      amount: subscriptionData.amount || 0,
+      currency: subscriptionData.currency || 'USD'
+    };
+
+    // Update tier if provided
+    if (subscriptionData.tier) {
+      user.premiumTier = subscriptionData.tier;
+      if (subscriptionData.paidUntil) {
+        user.premiumExpiresAt = subscriptionData.paidUntil;
+      }
+    }
+
+    await user.save();
+    return user;
+  }
+
+  /**
+   * Check if user has active subscription for current month
+   */
+  async hasActiveSubscription(telegramId) {
+    const user = await this.findByTelegramId(telegramId);
+    if (!user || !user.subscription) return false;
+
+    if (!user.subscription.isActive) return false;
+
+    // Check if subscription has expired
+    if (user.subscription.paidUntil && new Date(user.subscription.paidUntil) < new Date()) {
+      return false;
+    }
+
+    return true;
+  }
+
+  /**
    * Ban a user
    */
   async banUser(telegramId, reason = '') {

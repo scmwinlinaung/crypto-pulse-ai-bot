@@ -53,9 +53,23 @@ const CHAIN_CONFIGS = [
   {
     name: 'arbitrum',
     chainId: 42161,
-    rpc: process.env.ARBITRUM_RPC_URL || 'wss://arbitrum-mainnet.g.alchemy.com/v2/',
+    rpc: process.env.ARBITRUM_RPC_URL || 'wss://arb-mainnet.g.alchemy.com/v2/',
     nativeToken: 'ETH',
     whaleThreshold: '10' // ETH
+  },
+  {
+    name: 'optimism',
+    chainId: 10,
+    rpc: process.env.OPTIMISM_RPC_URL || 'wss://opt-mainnet.g.alchemy.com/v2/',
+    nativeToken: 'ETH',
+    whaleThreshold: '10' // ETH
+  },
+  {
+    name: 'avalanche',
+    chainId: 43114,
+    rpc: process.env.AVALANCHE_RPC_URL || 'wss://avalanche-mainnet.g.alchemy.com/v2/',
+    nativeToken: 'AVAX',
+    whaleThreshold: '10' // AVAX
   }
 ];
 

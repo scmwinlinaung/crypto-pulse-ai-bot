@@ -28,7 +28,9 @@ const WHALE_THRESHOLDS = {
   ethereum: ethers.parseEther('10'), // 10 ETH
   base: ethers.parseEther('5'),      // 5 ETH
   polygon: ethers.parseEther('1000'), // 1000 MATIC
-  arbitrum: ethers.parseEther('10')   // 10 ETH
+  arbitrum: ethers.parseEther('10'),   // 10 ETH
+  optimism: ethers.parseEther('10'),   // 10 ETH
+  avalanche: ethers.parseEther('1')    // 1 AVAX
 };
 
 class BlockchainService {
@@ -88,8 +90,8 @@ class BlockchainService {
       // Create WebSocket provider
       this.provider = new ethers.WebSocketProvider(this.rpcUrl);
 
-      // Wait for provider to be ready
-      await this.provider.waitForReady();
+      // Wait a bit for connection to establish
+      await new Promise(resolve => setTimeout(resolve, 1000));
 
       this.isConnected = true;
       this.isConnecting = false;

@@ -2,12 +2,17 @@
  * Shared constants for CryptoPulse services
  */
 
-// Supported blockchain networks
+// Supported blockchain networks (expanded list - Alchemy supported chains)
 export const CHAINS = {
   ETHEREUM: 'ethereum',
   BASE: 'base',
   POLYGON: 'polygon',
-  ARBITRUM: 'arbitrum'
+  ARBITRUM: 'arbitrum',
+  OPTIMISM: 'optimism',
+  AVALANCHE: 'avalanche',
+  POLYGON_MUMBAI: 'polygon_mumbai',
+  ARBITRUM_GOERLI: 'arbitrum_goerli',
+  OPTIMISM_GOERLI: 'optimism_goerli'
 };
 
 // Chain configuration with RPC endpoints
@@ -35,10 +40,24 @@ export const CHAIN_CONFIG = {
   },
   [CHAINS.ARBITRUM]: {
     name: 'Arbitrum One',
-    rpc: process.env.ARBITRUM_RPC_URL || 'wss://arbitrum-mainnet.g.alchemy.com/v2/',
+    rpc: process.env.ARBITRUM_RPC_URL || 'wss://arb-mainnet.g.alchemy.com/v2/',
     chainId: 42161,
     nativeToken: 'ETH',
     whaleThreshold: '10' // ETH
+  },
+  [CHAINS.OPTIMISM]: {
+    name: 'Optimism',
+    rpc: process.env.OPTIMISM_RPC_URL || 'wss://opt-mainnet.g.alchemy.com/v2/',
+    chainId: 10,
+    nativeToken: 'ETH',
+    whaleThreshold: '10' // ETH
+  },
+  [CHAINS.AVALANCHE]: {
+    name: 'Avalanche C-Chain',
+    rpc: process.env.AVALANCHE_RPC_URL || 'wss://avalanche-mainnet.g.alchemy.com/v2/',
+    chainId: 43114,
+    nativeToken: 'AVAX',
+    whaleThreshold: '100' // AVAX
   }
 };
 
@@ -77,8 +96,8 @@ export const PREMIUM_TIERS = {
 export const TIER_LIMITS = {
   [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: [CHAINS.ETHEREUM] },
   [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: [CHAINS.ETHEREUM, CHAINS.BASE] },
-  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM] },
-  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: Object.values(CHAINS) } // -1 = unlimited
+  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE] },
+  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE] } // -1 = unlimited
 };
 
 // HTTP status codes
