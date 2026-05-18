@@ -197,6 +197,17 @@ class UserRepository {
   }
 
   /**
+   * Get all users with active alerts
+   * Used for whale alert matching
+   */
+  async getAllUsersWithAlerts() {
+    return await User.find({
+      isActive: true,
+      'alerts.0': { $exists: true } // Has at least one alert
+    }).select('telegramId alerts premiumTier');
+  }
+
+  /**
    * Get all active users (for stats)
    */
   async getActiveUsersCount() {

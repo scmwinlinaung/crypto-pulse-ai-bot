@@ -14,10 +14,11 @@
 import dotenv from 'dotenv';
 import pino from 'pino';
 import BlockchainService from './services/blockchain.service.js';
+import SolanaService from './services/solana.service.js';
 import RedisPublisher from './services/redis.publisher.js';
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from project root
+dotenv.config({ path: '../../.env' });
 
 const logger = pino({
   level: process.env.LOG_LEVEL || 'info',
@@ -34,42 +35,56 @@ const CHAIN_CONFIGS = [
     chainId: 1,
     rpc: process.env.ETHEREUM_RPC_URL || 'wss://eth-mainnet.g.alchemy.com/v2/',
     nativeToken: 'ETH',
-    whaleThreshold: '10' // ETH
+    whaleThreshold: '10', // ETH
+    type: 'evm'
   },
   {
     name: 'base',
     chainId: 8453,
     rpc: process.env.BASE_RPC_URL || 'wss://base-mainnet.g.alchemy.com/v2/',
     nativeToken: 'ETH',
-    whaleThreshold: '5' // ETH
+    whaleThreshold: '5', // ETH
+    type: 'evm'
   },
   {
     name: 'polygon',
     chainId: 137,
     rpc: process.env.POLYGON_RPC_URL || 'wss://polygon-mainnet.g.alchemy.com/v2/',
     nativeToken: 'MATIC',
-    whaleThreshold: '1000' // MATIC
+    whaleThreshold: '1000', // MATIC
+    type: 'evm'
   },
   {
     name: 'arbitrum',
     chainId: 42161,
     rpc: process.env.ARBITRUM_RPC_URL || 'wss://arb-mainnet.g.alchemy.com/v2/',
     nativeToken: 'ETH',
-    whaleThreshold: '10' // ETH
+    whaleThreshold: '10', // ETH
+    type: 'evm'
   },
   {
     name: 'optimism',
     chainId: 10,
     rpc: process.env.OPTIMISM_RPC_URL || 'wss://opt-mainnet.g.alchemy.com/v2/',
     nativeToken: 'ETH',
-    whaleThreshold: '10' // ETH
+    whaleThreshold: '10', // ETH
+    type: 'evm'
   },
   {
     name: 'avalanche',
     chainId: 43114,
     rpc: process.env.AVALANCHE_RPC_URL || 'wss://avalanche-mainnet.g.alchemy.com/v2/',
     nativeToken: 'AVAX',
-    whaleThreshold: '10' // AVAX
+    whaleThreshold: '10', // AVAX
+    type: 'evm'
+  },
+  {
+    name: 'solana',
+    chainId: 0x66, // Solana's chain ID
+    rpc: process.env.SOLANA_RPC_URL || 'wss://api.mainnet-beta.solana.com',
+    nativeToken: 'SOL',
+    whaleThreshold: '1000', // SOL
+    type: 'solana'
   }
 ];
 
@@ -100,7 +115,10 @@ class BlockchainWorker {
           continue;
         }
 
-        const service = new BlockchainService(
+        // Use appropriate service based on chain type
+        const ServiceClass = chainConfig.type === 'solana' ? SolanaService : BlockchainService;
+
+        const service = new ServiceClass(
           chainConfig.name,
           chainConfig,
           this.redisPublisher
@@ -179,13 +197,24 @@ class BlockchainWorker {
     process.on('SIGINT', () => shutdown('SIGINT'));
     process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-    // Handle uncaught errors
+    // Handle uncaught errors - but don't crash on WebSocket errors
     process.on('uncaughtException', (error) => {
+      // Check if it's a WebSocket connection error
+      if (error.message && error.message.includes('Unexpected server response')) {
+        logger.error({ error: error.message }, 'WebSocket connection error (ignoring, service will retry)');
+        return;
+      }
+      // For other errors, shutdown gracefully
       logger.fatal({ error: error.message, stack: error.stack }, 'Uncaught exception');
       shutdown('uncaughtException');
     });
 
     process.on('unhandledRejection', (reason, promise) => {
+      // Log but don't crash on promise rejections from WebSocket connections
+      if (reason && reason.message && reason.message.includes('Unexpected server response')) {
+        logger.error({ reason: reason.message }, 'WebSocket promise rejection (ignoring)');
+        return;
+      }
       logger.fatal({ reason, promise }, 'Unhandled rejection');
     });
   }

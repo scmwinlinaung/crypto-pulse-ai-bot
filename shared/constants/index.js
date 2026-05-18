@@ -2,7 +2,7 @@
  * Shared constants for CryptoPulse services
  */
 
-// Supported blockchain networks (expanded list - Alchemy supported chains)
+// Supported blockchain networks (EVM and non-EVM chains)
 export const CHAINS = {
   ETHEREUM: 'ethereum',
   BASE: 'base',
@@ -10,6 +10,7 @@ export const CHAINS = {
   ARBITRUM: 'arbitrum',
   OPTIMISM: 'optimism',
   AVALANCHE: 'avalanche',
+  SOLANA: 'solana',
   POLYGON_MUMBAI: 'polygon_mumbai',
   ARBITRUM_GOERLI: 'arbitrum_goerli',
   OPTIMISM_GOERLI: 'optimism_goerli'
@@ -58,6 +59,13 @@ export const CHAIN_CONFIG = {
     chainId: 43114,
     nativeToken: 'AVAX',
     whaleThreshold: '100' // AVAX
+  },
+  [CHAINS.SOLANA]: {
+    name: 'Solana Mainnet',
+    rpc: process.env.SOLANA_RPC_URL || 'wss://api.mainnet-beta.solana.com',
+    chainId: 0x66, // Solana's chain ID
+    nativeToken: 'SOL',
+    whaleThreshold: '1000' // SOL (lamports - 1000 SOL = 1 billion lamports)
   }
 };
 
@@ -96,8 +104,8 @@ export const PREMIUM_TIERS = {
 export const TIER_LIMITS = {
   [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: [CHAINS.ETHEREUM] },
   [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: [CHAINS.ETHEREUM, CHAINS.BASE] },
-  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE] },
-  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE] } // -1 = unlimited
+  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] },
+  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] } // -1 = unlimited
 };
 
 // HTTP status codes

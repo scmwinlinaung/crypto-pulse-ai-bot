@@ -28,8 +28,8 @@ import botService from './services/bot.service.js';
 import apiRoutes from './routes/index.js';
 import userService from './services/user.service.js';
 
-// Load environment variables
-dotenv.config();
+// Load environment variables from project root
+dotenv.config({ path: '../../.env' });
 
 // Logger configuration
 const logger = pino({

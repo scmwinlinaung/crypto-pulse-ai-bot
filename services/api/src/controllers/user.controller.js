@@ -4,7 +4,7 @@
  */
 
 import userService from '../services/user.service.js';
-import { HTTP_STATUS } from '../../../shared/constants/index.js';
+import { HTTP_STATUS } from '../../../../shared/constants/index.js';
 import pino from 'pino';
 
 const logger = pino({

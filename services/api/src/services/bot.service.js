@@ -12,7 +12,7 @@
 import { Telegraf } from 'telegraf';
 import userRepository from '../repositories/user.repository.js';
 import redisManager from '../config/redis.js';
-import { CHAINS, PREMIUM_TIERS, REDIS_CHANNELS, REDIS_KEYS } from '../../../shared/constants/index.js';
+import { CHAINS, PREMIUM_TIERS, REDIS_CHANNELS, REDIS_KEYS } from '../../../../shared/constants/index.js';
 import pino from 'pino';
 
 const logger = pino({
@@ -96,7 +96,7 @@ class BotService {
           `   • Ethereum + Base\n\n` +
           `💎 *PRO* - $15/month\n` +
           `   • 50 alerts per month\n` +
-          `   • All chains\n\n` +
+          `   • All 7 chains (EVM + Solana)\n\n` +
           `🏆 *ENTERPRISE* - Custom\n` +
           `   • Unlimited alerts\n` +
           `   • All chains + priority support\n\n` +
@@ -183,7 +183,7 @@ class BotService {
         `   • Ethereum + Base\n\n` +
         `💎 *PRO* - $15/month\n` +
         `   • 50 alerts per month\n` +
-        `   • All 100+ chains\n\n` +
+        `   • All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n\n` +
         `🏆 *ENTERPRISE* - Custom\n` +
         `   • Unlimited alerts\n` +
         `   • All chains + priority support\n\n` +
@@ -200,7 +200,7 @@ class BotService {
         `🔥 *Features:*\n` +
         `✅ Automatic whale detection (no setup!)\n` +
         `✅ Real-time mempool monitoring\n` +
-        `✅ 100+ chains supported\n` +
+        `✅ 7 chains supported (EVM + Solana)\n` +
         `✅ Custom wallet tracking (premium tiers)\n` +
         `✅ Instant Telegram notifications\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
@@ -375,7 +375,7 @@ class BotService {
           `   • Click /upgrade_basic to select\n\n` +
           `💎 *PRO* - $15/month\n` +
           `   • 50 alerts per month\n` +
-          `   • All 6 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche)\n` +
+          `   • All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n` +
           `   • Click /upgrade_pro to select\n\n` +
           `🏆 *ENTERPRISE* - Custom\n` +
           `   • Unlimited alerts\n` +
@@ -666,11 +666,21 @@ class BotService {
             break;
 
           case 'premium':
+            ctx.answerCbQuery();
+            await ctx.deleteMessage();
+            await this._handleUpgradeCommand(telegramId);
+            break;
+
           case 'upgrade_basic':
+            ctx.answerCbQuery();
+            await ctx.deleteMessage();
+            await this._handleUpgradeBasic(telegramId);
+            break;
+
           case 'upgrade_pro':
             ctx.answerCbQuery();
             await ctx.deleteMessage();
-            await this.bot.telegram.sendMessage(telegramId, '/upgrade');
+            await this._handleUpgradePro(telegramId);
             break;
 
           default:
@@ -748,11 +758,16 @@ class BotService {
   async _handleWalletInput(ctx, walletAddress, data) {
     const telegramId = ctx.from.id;
 
-    // Validate Ethereum address
-    if (!/^0x[a-fA-F0-9]{40}$/.test(walletAddress)) {
+    // Validate wallet address (EVM or Solana)
+    const isSolanaAddress = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(walletAddress);
+    const isEvmAddress = /^0x[a-fA-F0-9]{40}$/.test(walletAddress);
+
+    if (!isSolanaAddress && !isEvmAddress) {
       return ctx.reply(
         '❌ Invalid wallet address.\n\n' +
-        'Please enter a valid Ethereum address (starts with 0x and is 42 characters long).\n\n' +
+        'Please enter a valid address:\n' +
+        '• EVM: starts with 0x and is 42 characters long\n' +
+        '• Solana: base58 format (32-44 characters)\n\n' +
         'Or type /cancel to cancel.',
         { reply_markup: { force_reply: true } }
       );
@@ -762,9 +777,11 @@ class BotService {
     await userRepository.updateWalletAddress(telegramId, walletAddress);
     this.conversations.delete(telegramId);
 
+    const addressType = isSolanaAddress ? 'Solana' : 'EVM';
+
     await ctx.reply(
       `✅ *Wallet Linked Successfully!*\n\n` +
-      `Your wallet: \`${walletAddress}\`\n\n` +
+      `Your wallet (${addressType}): \`${walletAddress}\`\n\n` +
       `You'll now receive alerts for large transactions from/to this wallet.`,
       { parse_mode: 'Markdown' }
     );
@@ -781,7 +798,8 @@ class BotService {
       '3': 'polygon',
       '4': 'arbitrum',
       '5': 'optimism',
-      '6': 'avalanche'
+      '6': 'avalanche',
+      '7': 'solana'
     };
     const chainEmojis = {
       'ethereum': '🔷',
@@ -789,14 +807,15 @@ class BotService {
       'polygon': '🟣',
       'arbitrum': '🔶',
       'optimism': '🔻',
-      'avalanche': '🔺'
+      'avalanche': '🔺',
+      'solana': '🟢'
     };
 
     const selectedChain = chains[chainInput];
 
     if (!selectedChain) {
       return ctx.reply(
-        '❌ Invalid selection. Please enter a number between 1-6.\n' +
+        '❌ Invalid selection. Please enter a number between 1-7.\n' +
         'Or type /cancel to cancel.',
         { reply_markup: { force_reply: true } }
       );
@@ -821,7 +840,8 @@ class BotService {
     });
 
     const tokenSymbol = selectedChain === 'polygon' ? 'MATIC' :
-                       selectedChain === 'avalanche' ? 'AVAX' : 'ETH';
+                       selectedChain === 'avalanche' ? 'AVAX' :
+                       selectedChain === 'solana' ? 'SOL' : 'ETH';
 
     await ctx.reply(
       `✅ Selected: ${chainEmojis[selectedChain]} ${selectedChain.toUpperCase()}\n\n` +
@@ -858,10 +878,14 @@ class BotService {
       data: { ...data, threshold }
     });
 
+    const nativeToken = data.chain === 'polygon' ? 'MATIC' :
+                       data.chain === 'avalanche' ? 'AVAX' :
+                       data.chain === 'solana' ? 'SOL' : 'ETH';
+
     await ctx.reply(
-      `✅ Threshold set to ${threshold} ${data.chain === 'polygon' ? 'MATIC' : 'ETH'}\n\n` +
+      `✅ Threshold set to ${threshold} ${nativeToken}\n\n` +
       `🪙 *What token do you want to track?*\n\n` +
-      `1. Native token (${data.chain === 'polygon' ? 'MATIC' : 'ETH'})\n` +
+      `1. Native token (${nativeToken})\n` +
       `2. Custom token (enter contract address)\n\n` +
       `Reply with 1 or 2.\n\n` +
       `Type /cancel to cancel.`,
@@ -877,7 +901,9 @@ class BotService {
 
     if (tokenInput === '1') {
       // Native token
-      const tokenSymbol = data.chain === 'polygon' ? 'MATIC' : 'ETH';
+      const tokenSymbol = data.chain === 'polygon' ? 'MATIC' :
+                         data.chain === 'avalanche' ? 'AVAX' :
+                         data.chain === 'solana' ? 'SOL' : 'ETH';
       this.conversations.set(telegramId, {
         step: 'waiting_confirm',
         data: {
@@ -895,10 +921,12 @@ class BotService {
         data: { ...data }
       });
 
+      const tokenType = data.chain === 'solana' ? 'SPL token' : 'ERC-20 token';
+
       await ctx.reply(
-        '📝 *Enter the token contract address:*\n\n' +
-        'This should be a valid ERC-20 token contract address.\n\n' +
-        'Type /cancel to cancel.',
+        `📝 *Enter the token contract address:*\n\n` +
+        `This should be a valid ${tokenType} contract address.\n\n` +
+        `Type /cancel to cancel.`,
         { reply_markup: { force_reply: true } }
       );
     } else {
@@ -916,14 +944,24 @@ class BotService {
   async _handleCustomTokenInput(ctx, tokenAddress, data) {
     const telegramId = ctx.from.id;
 
-    // Validate address
-    if (!/^0x[a-fA-F0-9]{40}$/.test(tokenAddress)) {
-      return ctx.reply(
-        '❌ Invalid token address.\n\n' +
-        'Please enter a valid contract address (starts with 0x and is 42 characters long).\n\n' +
-        'Type /cancel to cancel.',
-        { reply_markup: { force_reply: true } }
-      );
+    // Validate address based on chain type
+    const isSolana = data.chain === 'solana';
+    let isValid = false;
+
+    if (isSolana) {
+      // Solana addresses are base58, 32-44 characters
+      isValid = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tokenAddress);
+    } else {
+      // EVM addresses are 0x + 40 hex characters
+      isValid = /^0x[a-fA-F0-9]{40}$/.test(tokenAddress);
+    }
+
+    if (!isValid) {
+      const errorMsg = isSolana
+        ? '❌ Invalid token address.\n\nPlease enter a valid Solana token address (base58 format).\n\nType /cancel to cancel.'
+        : '❌ Invalid token address.\n\nPlease enter a valid ERC-20 contract address (starts with 0x and is 42 characters long).\n\nType /cancel to cancel.';
+
+      return ctx.reply(errorMsg, { reply_markup: { force_reply: true } });
     }
 
     this.conversations.set(telegramId, {
@@ -1027,6 +1065,9 @@ class BotService {
     if (tierInfo.chains.includes('avalanche')) {
       chainList += `${++chainCount}. Avalanche 🔺\n`;
     }
+    if (tierInfo.chains.includes('solana')) {
+      chainList += `${++chainCount}. Solana 🟢\n`;
+    }
 
     await ctx.reply(
       `➕ *Create New Alert*\n\n` +
@@ -1069,6 +1110,9 @@ class BotService {
     }
     if (tierInfo.chains.includes('avalanche')) {
       chainList += `${++chainCount}. Avalanche 🔺\n`;
+    }
+    if (tierInfo.chains.includes('solana')) {
+      chainList += `${++chainCount}. Solana 🟢\n`;
     }
 
     await telegram.sendMessage(
@@ -1155,24 +1199,45 @@ class BotService {
    */
   async _handleWhaleAlert(data) {
     try {
-      logger.debug({ data }, 'Received whale alert from Redis');
+      logger.info({ data }, 'Received whale alert from Redis');
 
       const { type, chain, txHash, from, to, value, formattedValue, symbol, tokenAddress } = data;
 
-      // Get matching alerts from Redis cache (O(1) lookup)
-      const allAlerts = await this.redisManager.hgetall(REDIS_KEYS.USER_ALERTS);
+      // Get all users with active alerts from MongoDB
+      const users = await userRepository.getAllUsersWithAlerts();
 
-      if (!allAlerts || Object.keys(allAlerts).length === 0) {
+      if (!users || users.length === 0) {
+        logger.debug('No users with alerts found');
         return;
       }
 
+      // Get daily alert limit from env (default: unlimited)
+      const dailyAlertLimit = parseInt(process.env.DAILY_ALERT_LIMIT || '-1');
+
+      // Get today's date key for counting
+      const today = new Date().toISOString().split('T')[0];
+
       // Find matching alerts and send notifications
-      for (const [telegramIdStr, alertsJson] of Object.entries(allAlerts)) {
-        const telegramId = parseInt(telegramIdStr, 10);
-        const alerts = JSON.parse(alertsJson);
+      for (const user of users) {
+        const telegramId = user.telegramId;
+        const alerts = user.alerts || [];
+
+        // Check daily alert limit if configured
+        if (dailyAlertLimit > 0) {
+          const dailyKey = `alert:daily:${telegramId}:${today}`;
+          const dailyCount = await this.redisManager.get(dailyKey);
+          const count = parseInt(dailyCount || '0');
+
+          if (count >= dailyAlertLimit) {
+            logger.debug({ telegramId, count, limit: dailyAlertLimit }, 'Daily alert limit reached, skipping notification');
+            continue;
+          }
+        }
 
         // Check if any alert matches
         const matchingAlerts = alerts.filter(alert => {
+          if (!alert.isActive) return false;
+
           // Check chain match
           if (alert.chain !== chain) return false;
 
@@ -1205,12 +1270,20 @@ class BotService {
         for (const alert of matchingAlerts) {
           await this._sendWhaleNotification(telegramId, {
             ...data,
-            alertId: alert.id,
+            alertId: alert._id?.toString(),
             alertThreshold: alert.threshold
           });
 
+          // Increment daily alert count if limit is configured
+          if (dailyAlertLimit > 0) {
+            const dailyKey = `alert:daily:${telegramId}:${today}`;
+            await this.redisManager.incr(dailyKey);
+            // Set expiry to end of day (24 hours from now is safe)
+            await this.redisManager.expire(dailyKey, 86400);
+          }
+
           // Increment trigger count in database (async, don't wait)
-          userRepository.incrementAlertTrigger(telegramId, alert.id).catch(err => {
+          userRepository.incrementAlertTrigger(telegramId, alert._id).catch(err => {
             logger.error({ error: err.message }, 'Failed to increment alert trigger count');
           });
         }
@@ -1274,13 +1347,14 @@ class BotService {
       polygon: '🟣',
       arbitrum: '🔶',
       optimism: '🔻',
-      avalanche: '🔺'
+      avalanche: '🔺',
+      solana: '🟢'
     };
     return emojis[chain] || '⬜';
   }
 
   /**
-   * Shorten Ethereum address
+   * Shorten Ethereum/Solana address
    */
   _shortenAddress(address) {
     if (!address) return 'Unknown';
@@ -1297,7 +1371,8 @@ class BotService {
       polygon: `https://polygonscan.com/tx/${txHash}`,
       arbitrum: `https://arbiscan.io/tx/${txHash}`,
       optimism: `https://optimistic.etherscan.io/tx/${txHash}`,
-      avalanche: `https://snowtrace.io/tx/${txHash}`
+      avalanche: `https://snowtrace.io/tx/${txHash}`,
+      solana: `https://solscan.io/tx/${txHash}`
     };
     return explorers[chain] || txHash;
   }
@@ -1309,8 +1384,8 @@ class BotService {
     const limits = {
       [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: ['ethereum'] },
       [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: ['ethereum', 'base'] },
-      [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: ['ethereum', 'base', 'polygon', 'arbitrum'] },
-      [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: ['ethereum', 'base', 'polygon', 'arbitrum'] }
+      [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: ['ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] },
+      [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: ['ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] }
     };
     return limits[tier] || limits[PREMIUM_TIERS.FREE];
   }
@@ -1321,24 +1396,24 @@ class BotService {
   _getTierBenefits(tier) {
     const benefits = {
       free: `✅ Ethereum whale alerts (10 ETH+)\n` +
-             `❌ Base, Polygon, Arbitrum\n` +
+             `❌ Base, Polygon, Arbitrum, Solana\n` +
              `❌ Custom wallet tracking\n` +
              `❌ Advanced analytics\n` +
              `📊 *Limit: 3 alerts per month*`,
 
       basic: `✅ Ethereum & Base whale alerts\n` +
              `✅ Custom wallet tracking (10 wallets)\n` +
-             `❌ Polygon, Arbitrum\n` +
+             `❌ Polygon, Arbitrum, Solana\n` +
              `❌ Advanced analytics\n` +
              `📊 *Limit: 10 alerts per month*`,
 
-      pro: `✅ All chains (ETH, Base, Polygon, Arbitrum)\n` +
+      pro: `✅ All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n` +
             `✅ Custom wallet tracking (50 wallets)\n` +
             `✅ Advanced analytics\n` +
             `✅ Priority alerts\n` +
             `📊 *Limit: 50 alerts per month*`,
 
-      enterprise: `✅ All chains\n` +
+      enterprise: `✅ All chains (EVM + Solana)\n` +
                   `✅ Unlimited wallet tracking\n` +
                   `✅ Advanced analytics + API access\n` +
                   `✅ Priority support\n` +
@@ -1532,6 +1607,132 @@ class BotService {
       `Need help? Contact @support`,
       { parse_mode: 'Markdown' }
     );
+  }
+
+  /**
+   * Handle upgrade command directly (for callbacks)
+   */
+  async _handleUpgradeCommand(telegramId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      const tierInfo = this._getTierInfo(user.premiumTier);
+
+      const message =
+        `⭐ *Upgrade Your Plan*\n\n` +
+        `Your current tier: *${user.premiumTier.toUpperCase()}*\n` +
+        `Active alerts: ${user.activeAlertsCount}/${tierInfo.maxAlerts === -1 ? '∞' : tierInfo.maxAlerts}\n\n` +
+        `*Available Plans:*\n\n` +
+        `🆓 *FREE* - $0/month\n` +
+        `   • 3 alerts per month\n` +
+        `   • Ethereum only\n` +
+        `   • Click /upgrade_free to select\n\n` +
+        `⭐ *BASIC* - $5/month\n` +
+        `   • 10 alerts per month\n` +
+        `   • Ethereum + Base\n` +
+        `   • Click /upgrade_basic to select\n\n` +
+        `💎 *PRO* - $15/month\n` +
+        `   • 50 alerts per month\n` +
+        `   • All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n` +
+        `   • Click /upgrade_pro to select\n\n` +
+        `🏆 *ENTERPRISE* - Custom\n` +
+        `   • Unlimited alerts\n` +
+        `   • All chains + priority support\n` +
+        `   • Contact @support\n\n` +
+        `💡 *To upgrade:* Click the command for your desired plan above.`;
+
+      await this.bot.telegram.sendMessage(telegramId, message, {
+        parse_mode: 'Markdown',
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: '⭐ Basic ($5/mo)', callback_data: 'upgrade_basic' }],
+            [{ text: '💎 Pro ($15/mo)', callback_data: 'upgrade_pro' }],
+            [{ text: '🔙 Back', callback_data: 'help' }]
+          ]
+        }
+      });
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error in upgrade command handler');
+    }
+  }
+
+  /**
+   * Handle upgrade to basic tier
+   */
+  async _handleUpgradeBasic(telegramId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      // Check if user has active subscription
+      const hasActiveSub = await userRepository.hasActiveSubscription(telegramId);
+
+      if (!hasActiveSub) {
+        return await this.bot.telegram.sendMessage(
+          telegramId,
+          `⚠️ *Payment Required*\n\n` +
+          `To upgrade to BASIC tier ($5/month), you need an active subscription.\n\n` +
+          `*Payment Options:*\n` +
+          `1. Crypto payment (ETH, USDT, USDC)\n` +
+          `2. Stripe (credit card)\n\n` +
+          `Contact @support to complete payment.\n\n` +
+          `After payment, your tier will be automatically activated.`,
+          { parse_mode: 'Markdown' }
+        );
+      }
+
+      await userRepository.updatePremiumTier(telegramId, 'basic');
+      await this.bot.telegram.sendMessage(telegramId, '✅ Upgraded to BASIC tier!\n\nSend /start to see your updated benefits.');
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error in upgrade basic handler');
+      await this.bot.telegram.sendMessage(telegramId, 'Sorry, an error occurred.');
+    }
+  }
+
+  /**
+   * Handle upgrade to pro tier
+   */
+  async _handleUpgradePro(telegramId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      // Check if user has active subscription
+      const hasActiveSub = await userRepository.hasActiveSubscription(telegramId);
+
+      if (!hasActiveSub) {
+        return await this.bot.telegram.sendMessage(
+          telegramId,
+          `⚠️ *Payment Required*\n\n` +
+          `To upgrade to PRO tier ($15/month), you need an active subscription.\n\n` +
+          `*Payment Options:*\n` +
+          `1. Crypto payment (ETH, USDT, USDC)\n` +
+          `2. Stripe (credit card)\n\n` +
+          `Contact @support to complete payment.\n\n` +
+          `After payment, your tier will be automatically activated.`,
+          { parse_mode: 'Markdown' }
+        );
+      }
+
+      await userRepository.updatePremiumTier(telegramId, 'pro');
+      await this.bot.telegram.sendMessage(telegramId, '✅ Upgraded to PRO tier!\n\nSend /start to see your updated benefits.');
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error in upgrade pro handler');
+      await this.bot.telegram.sendMessage(telegramId, 'Sorry, an error occurred.');
+    }
   }
 
   /**

@@ -5,7 +5,7 @@
 
 import userRepository from '../repositories/user.repository.js';
 import redisManager from '../config/redis.js';
-import { PREMIUM_TIERS, TIER_LIMITS, REDIS_KEYS } from '../../../shared/constants/index.js';
+import { PREMIUM_TIERS, TIER_LIMITS, REDIS_KEYS } from '../../../../shared/constants/index.js';
 import pino from 'pino';
 
 const logger = pino({
