@@ -3,7 +3,7 @@
  * Main entry point for the blockchain monitoring worker
  *
  * This service:
- * - Connects to Ethereum and Base mempools via WebSocket
+ * - Connects to Bitcoin, Ethereum and other chain mempools via WebSocket/RPC
  * - Monitors for large whale transactions
  * - Publishes alerts to Redis for the API service to consume
  * - Handles automatic reconnection on WebSocket drops
@@ -14,6 +14,7 @@
 import dotenv from 'dotenv';
 import pino from 'pino';
 import BlockchainService from './services/blockchain.service.js';
+import BitcoinService from './services/bitcoin.service.js';
 import SolanaService from './services/solana.service.js';
 import RedisPublisher from './services/redis.publisher.js';
 
@@ -30,6 +31,14 @@ const logger = pino({
 
 // Chain configurations
 const CHAIN_CONFIGS = [
+  {
+    name: 'bitcoin',
+    chainId: 0,
+    rpc: process.env.BITCOIN_RPC_URL || 'https://bitcoin-mainnet.g.alchemy.com/v2/',
+    nativeToken: 'BTC',
+    whaleThreshold: '10', // BTC
+    type: 'bitcoin'
+  },
   {
     name: 'ethereum',
     chainId: 1,
@@ -88,10 +97,11 @@ const CHAIN_CONFIGS = [
   }
 ];
 
-// Get enabled chains from environment or default to ethereum and base
+// Get enabled chains from environment or default to ethereum only
+// Note: Bitcoin requires Bitcoin Core RPC (Alchemy doesn't support Bitcoin)
 const enabledChains = process.env.ENABLED_CHAINS
   ? process.env.ENABLED_CHAINS.split(',').map(c => c.trim().toLowerCase())
-  : ['ethereum', 'base'];
+  : ['ethereum'];
 
 class BlockchainWorker {
   constructor() {
@@ -116,7 +126,14 @@ class BlockchainWorker {
         }
 
         // Use appropriate service based on chain type
-        const ServiceClass = chainConfig.type === 'solana' ? SolanaService : BlockchainService;
+        let ServiceClass;
+        if (chainConfig.type === 'solana') {
+          ServiceClass = SolanaService;
+        } else if (chainConfig.type === 'bitcoin') {
+          ServiceClass = BitcoinService;
+        } else {
+          ServiceClass = BlockchainService;
+        }
 
         const service = new ServiceClass(
           chainConfig.name,

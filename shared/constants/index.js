@@ -4,6 +4,7 @@
 
 // Supported blockchain networks (EVM and non-EVM chains)
 export const CHAINS = {
+  BITCOIN: 'bitcoin',
   ETHEREUM: 'ethereum',
   BASE: 'base',
   POLYGON: 'polygon',
@@ -18,6 +19,15 @@ export const CHAINS = {
 
 // Chain configuration with RPC endpoints
 export const CHAIN_CONFIG = {
+  [CHAINS.BITCOIN]: {
+    name: 'Bitcoin Mainnet',
+    rpc: process.env.BITCOIN_RPC_URL || 'http://127.0.0.1:8332',
+    rpcUser: process.env.BITCOIN_RPC_USER || 'bitcoin',
+    rpcPassword: process.env.BITCOIN_RPC_PASSWORD || 'password',
+    chainId: 0,
+    nativeToken: 'BTC',
+    whaleThreshold: '10' // BTC
+  },
   [CHAINS.ETHEREUM]: {
     name: 'Ethereum Mainnet',
     rpc: process.env.ETHEREUM_RPC_URL || 'wss://eth-mainnet.g.alchemy.com/v2/',
@@ -102,10 +112,10 @@ export const PREMIUM_TIERS = {
 
 // Tier limits
 export const TIER_LIMITS = {
-  [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: [CHAINS.ETHEREUM] },
-  [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: [CHAINS.ETHEREUM, CHAINS.BASE] },
-  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] },
-  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: [CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] } // -1 = unlimited
+  [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: [CHAINS.BITCOIN, CHAINS.ETHEREUM] },
+  [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: [CHAINS.BITCOIN, CHAINS.ETHEREUM, CHAINS.BASE] },
+  [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: [CHAINS.BITCOIN, CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] },
+  [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: [CHAINS.BITCOIN, CHAINS.ETHEREUM, CHAINS.BASE, CHAINS.POLYGON, CHAINS.ARBITRUM, CHAINS.OPTIMISM, CHAINS.AVALANCHE, CHAINS.SOLANA] } // -1 = unlimited
 };
 
 // HTTP status codes

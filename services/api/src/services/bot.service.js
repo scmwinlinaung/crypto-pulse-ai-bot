@@ -13,6 +13,7 @@ import { Telegraf } from 'telegraf';
 import userRepository from '../repositories/user.repository.js';
 import redisManager from '../config/redis.js';
 import { CHAINS, PREMIUM_TIERS, REDIS_CHANNELS, REDIS_KEYS } from '../../../../shared/constants/index.js';
+import { formatWalletAddress } from '../../../../shared/utils/walletLabels.js';
 import pino from 'pino';
 
 const logger = pino({
@@ -738,6 +739,12 @@ class BotService {
       case 'waiting_threshold':
         await this._handleThresholdInput(ctx, userText, data);
         break;
+      case 'waiting_multi_threshold':
+        await this._handleMultiThresholdInput(ctx, userText, data);
+        break;
+      case 'waiting_multi_confirm':
+        await this._handleMultiConfirmInput(ctx, userText, data);
+        break;
       case 'waiting_token':
         await this._handleTokenInput(ctx, userText, data);
         break;
@@ -792,16 +799,11 @@ class BotService {
    */
   async _handleChainInput(ctx, chainInput, data) {
     const telegramId = ctx.from.id;
-    const chains = {
-      '1': 'ethereum',
-      '2': 'base',
-      '3': 'polygon',
-      '4': 'arbitrum',
-      '5': 'optimism',
-      '6': 'avalanche',
-      '7': 'solana'
-    };
-    const chainEmojis = {
+    const { chainMap } = data;
+    const tierInfo = this._getTierInfo(data.userTier);
+
+    const allChains = {
+      'bitcoin': '🟠',
       'ethereum': '🔷',
       'base': '🔵',
       'polygon': '🟣',
@@ -811,45 +813,81 @@ class BotService {
       'solana': '🟢'
     };
 
-    const selectedChain = chains[chainInput];
+    // Parse input - support multiple selections (e.g., "1,2" or "1 2" or "all")
+    const selections = chainInput.toLowerCase().split(/[\s,]+/).filter(s => s.trim());
 
-    if (!selectedChain) {
+    let selectedChains = [];
+
+    // Check if "all" was selected
+    const chainCount = Object.keys(chainMap).length;
+    if (selections.includes('all') || selections.includes(`${chainCount + 1}`)) {
+      selectedChains = tierInfo.chains;
+    } else {
+      // Parse each selection
+      for (const sel of selections) {
+        const num = parseInt(sel);
+        if (chainMap[num]) {
+          selectedChains.push(chainMap[num]);
+        }
+      }
+    }
+
+    if (selectedChains.length === 0) {
       return ctx.reply(
-        '❌ Invalid selection. Please enter a number between 1-7.\n' +
+        `❌ Invalid selection. Please enter number(s) between 1-${chainCount + 1}.\n` +
+        '💡 You can select multiple chains with commas (e.g., 1,2)\n\n' +
         'Or type /cancel to cancel.',
         { reply_markup: { force_reply: true } }
       );
     }
 
-    // Check if user's tier supports this chain
-    const user = await userRepository.findByTelegramId(telegramId);
-    const tierInfo = this._getTierInfo(user.premiumTier);
-
-    if (!tierInfo.chains.includes(selectedChain)) {
+    // Validate all selected chains are available
+    const invalidChains = selectedChains.filter(c => !tierInfo.chains.includes(c));
+    if (invalidChains.length > 0) {
       return ctx.reply(
-        `⚠️ Your ${user.premiumTier.toUpperCase()} tier doesn't support ${selectedChain.toUpperCase()}.\n\n` +
+        `⚠️ Some chains are not available in your tier.\n\n` +
         `Upgrade to /premium to access more chains.`,
         { parse_mode: 'Markdown' }
       );
     }
 
-    // Store chain and move to next step
+    // If only one chain selected, proceed with normal flow
+    if (selectedChains.length === 1) {
+      const selectedChain = selectedChains[0];
+      this.conversations.set(telegramId, {
+        step: 'waiting_threshold',
+        data: { ...data, chain: selectedChain, chainEmoji: allChains[selectedChain] }
+      });
+
+      const tokenSymbol = selectedChain === 'bitcoin' ? 'BTC' :
+                         selectedChain === 'polygon' ? 'MATIC' :
+                         selectedChain === 'avalanche' ? 'AVAX' :
+                         selectedChain === 'solana' ? 'SOL' : 'ETH';
+
+      return ctx.reply(
+        `✅ Selected: ${allChains[selectedChain]} ${selectedChain.toUpperCase()}\n\n` +
+        `💰 *Enter the minimum amount for alerts:*\n\n` +
+        `Examples:\n` +
+        `• 10 (for 10 ${tokenSymbol})\n` +
+        `• 50 (for 50 ${tokenSymbol})\n` +
+        `• 100 (for 100 ${tokenSymbol})\n\n` +
+        `Type /cancel to cancel.`,
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Multiple chains selected - create alerts for each with the same threshold
     this.conversations.set(telegramId, {
-      step: 'waiting_threshold',
-      data: { ...data, chain: selectedChain, chainEmoji: chainEmojis[selectedChain] }
+      step: 'waiting_multi_threshold',
+      data: { ...data, selectedChains }
     });
 
-    const tokenSymbol = selectedChain === 'polygon' ? 'MATIC' :
-                       selectedChain === 'avalanche' ? 'AVAX' :
-                       selectedChain === 'solana' ? 'SOL' : 'ETH';
-
+    const chainsDisplay = selectedChains.map(c => `${allChains[c]} ${c.toUpperCase()}`).join(', ');
     await ctx.reply(
-      `✅ Selected: ${chainEmojis[selectedChain]} ${selectedChain.toUpperCase()}\n\n` +
+      `✅ Selected: ${chainsDisplay}\n\n` +
       `💰 *Enter the minimum amount for alerts:*\n\n` +
-      `Examples:\n` +
-      `• 10 (for 10 ${tokenSymbol})\n` +
-      `• 50 (for 50 ${tokenSymbol})\n` +
-      `• 100 (for 100 ${tokenSymbol})\n\n` +
+      `This will be applied to all selected chains.\n\n` +
+      `Examples: 10, 50, 100\n\n` +
       `Type /cancel to cancel.`,
       { reply_markup: { force_reply: true } }
     );
@@ -872,15 +910,31 @@ class BotService {
       );
     }
 
+    const nativeToken = data.chain === 'bitcoin' ? 'BTC' :
+                       data.chain === 'polygon' ? 'MATIC' :
+                       data.chain === 'avalanche' ? 'AVAX' :
+                       data.chain === 'solana' ? 'SOL' : 'ETH';
+
+    // Bitcoin only has native BTC, no tokens
+    if (data.chain === 'bitcoin') {
+      this.conversations.set(telegramId, {
+        step: 'waiting_confirm',
+        data: {
+          ...data,
+          threshold,
+          tokenSymbol: 'BTC',
+          tokenAddress: null
+        }
+      });
+
+      return this._sendAlertConfirmation(ctx, data.chain, 'BTC', threshold, data.chainEmoji);
+    }
+
     // Store threshold and move to token selection
     this.conversations.set(telegramId, {
       step: 'waiting_token',
       data: { ...data, threshold }
     });
-
-    const nativeToken = data.chain === 'polygon' ? 'MATIC' :
-                       data.chain === 'avalanche' ? 'AVAX' :
-                       data.chain === 'solana' ? 'SOL' : 'ETH';
 
     await ctx.reply(
       `✅ Threshold set to ${threshold} ${nativeToken}\n\n` +
@@ -891,6 +945,122 @@ class BotService {
       `Type /cancel to cancel.`,
       { reply_markup: { force_reply: true } }
     );
+  }
+
+  /**
+   * Handle multi-chain threshold input
+   */
+  async _handleMultiThresholdInput(ctx, thresholdText, data) {
+    const telegramId = ctx.from.id;
+    const { selectedChains } = data;
+
+    // Validate threshold
+    const threshold = parseFloat(thresholdText);
+    if (isNaN(threshold) || threshold <= 0) {
+      return ctx.reply(
+        '❌ Invalid amount. Please enter a positive number.\n\n' +
+        'Examples: 10, 50, 100\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Show confirmation for all chains
+    const chainEmojis = {
+      'bitcoin': '🟠',
+      'ethereum': '🔷',
+      'base': '🔵',
+      'polygon': '🟣',
+      'arbitrum': '🔶',
+      'optimism': '🔻',
+      'avalanche': '🔺',
+      'solana': '🟢'
+    };
+
+    const chainsDisplay = selectedChains.map(c => `${chainEmojis[c]} ${c.toUpperCase()}`).join(', ');
+    const tokenSymbols = selectedChains.map(c =>
+      c === 'bitcoin' ? 'BTC' :
+      c === 'polygon' ? 'MATIC' :
+      c === 'avalanche' ? 'AVAX' :
+      c === 'solana' ? 'SOL' : 'ETH'
+    );
+
+    this.conversations.set(telegramId, {
+      step: 'waiting_multi_confirm',
+      data: { ...data, threshold }
+    });
+
+    await ctx.reply(
+      `📋 *Review Your Alerts*\n\n` +
+      `Chains: ${chainsDisplay}\n` +
+      `Minimum: ${threshold} native token\n\n` +
+      `This will create ${selectedChains.length} separate alerts (one per chain).\n\n` +
+      `*Create these alerts?*\n` +
+      `Reply YES to confirm or NO to cancel.`,
+      { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+    );
+  }
+
+  /**
+   * Handle multi-chain confirmation
+   */
+  async _handleMultiConfirmInput(ctx, confirmText, data) {
+    const telegramId = ctx.from.id;
+    const confirm = confirmText.toLowerCase();
+    const { selectedChains, threshold } = data;
+
+    if (confirm === 'yes' || confirm === 'y') {
+      // Create alerts for each chain
+      const results = [];
+      let successCount = 0;
+      let failCount = 0;
+
+      for (const chain of selectedChains) {
+        try {
+          const alertData = {
+            tokenAddress: null, // Multi-chain only supports native tokens
+            tokenSymbol: chain === 'bitcoin' ? 'BTC' :
+                          chain === 'polygon' ? 'MATIC' :
+                          chain === 'avalanche' ? 'AVAX' :
+                          chain === 'solana' ? 'SOL' : 'ETH',
+            threshold: threshold.toString(),
+            chain: chain,
+            alertType: 'whale_transfer',
+            isActive: true
+          };
+
+          await userRepository.addAlert(telegramId, alertData);
+          successCount++;
+          results.push(`✅ ${chain.toUpperCase()}`);
+        } catch (error) {
+          failCount++;
+          results.push(`❌ ${chain.toUpperCase()}: ${error.message}`);
+        }
+      }
+
+      this.conversations.delete(telegramId);
+
+      let message = `✅ *Alerts Created*\n\n`;
+      message += `Success: ${successCount}/${selectedChains.length}\n`;
+
+      if (failCount > 0) {
+        message += `\n${results.filter(r => r.startsWith('❌')).join('\n')}`;
+      }
+
+      message += `\n\nYou'll receive alerts when transactions exceed ${threshold} native token on each chain.`;
+      message += `\n\nUse /alerts to view all your alerts.`;
+
+      await ctx.reply(message, { parse_mode: 'Markdown' });
+
+    } else if (confirm === 'no' || confirm === 'n') {
+      this.conversations.delete(telegramId);
+      await ctx.reply('❌ Alert creation cancelled.\n\nUse /newalert to create a new alert.');
+    } else {
+      await ctx.reply(
+        'Please reply YES to confirm or NO to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
   }
 
   /**
@@ -1047,26 +1217,41 @@ class BotService {
     // Check user's tier for available chains
     const tierInfo = this._getTierInfo(user.premiumTier);
 
-    let chainList = `1. Ethereum 🔷\n`;
-    let chainCount = 1;
+    let chainList = '';
+    let chainCount = 0;
+    const chainMap = {}; // Map number to chain name
 
+    if (tierInfo.chains.includes('bitcoin')) {
+      chainList += `${++chainCount}. Bitcoin 🟠\n`;
+      chainMap[chainCount] = 'bitcoin';
+    }
+    if (tierInfo.chains.includes('ethereum')) {
+      chainList += `${++chainCount}. Ethereum 🔷\n`;
+      chainMap[chainCount] = 'ethereum';
+    }
     if (tierInfo.chains.includes('base')) {
       chainList += `${++chainCount}. Base 🔵\n`;
+      chainMap[chainCount] = 'base';
     }
     if (tierInfo.chains.includes('polygon')) {
       chainList += `${++chainCount}. Polygon 🟣\n`;
+      chainMap[chainCount] = 'polygon';
     }
     if (tierInfo.chains.includes('arbitrum')) {
       chainList += `${++chainCount}. Arbitrum 🔶\n`;
+      chainMap[chainCount] = 'arbitrum';
     }
     if (tierInfo.chains.includes('optimism')) {
       chainList += `${++chainCount}. Optimism 🔻\n`;
+      chainMap[chainCount] = 'optimism';
     }
     if (tierInfo.chains.includes('avalanche')) {
       chainList += `${++chainCount}. Avalanche 🔺\n`;
+      chainMap[chainCount] = 'avalanche';
     }
     if (tierInfo.chains.includes('solana')) {
       chainList += `${++chainCount}. Solana 🟢\n`;
+      chainMap[chainCount] = 'solana';
     }
 
     await ctx.reply(
@@ -1075,7 +1260,9 @@ class BotService {
       `Available chains: ${tierInfo.chains.map(c => c.toUpperCase()).join(', ')}\n\n` +
       `*Step 1: Select Chain*\n\n` +
       chainList +
-      `\nReply with the number of your choice.\n\n` +
+      `${chainCount + 1}. All chains above ⭐\n\n` +
+      `💡 *Tip:* You can enter multiple numbers separated by commas (e.g., 1,2)\n\n` +
+      `Reply with the number(s) of your choice.\n\n` +
       `Type /cancel to cancel.`,
       { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
     );
@@ -1083,7 +1270,7 @@ class BotService {
     // Start conversation
     this.conversations.set(telegramId, {
       step: 'waiting_chain',
-      data: { userTier: user.premiumTier }
+      data: { userTier: user.premiumTier, chainMap }
     });
   }
 
@@ -1093,26 +1280,41 @@ class BotService {
   async _startAlertCreationFlowCtx(telegram, telegramId, user) {
     const tierInfo = this._getTierInfo(user.premiumTier);
 
-    let chainList = `1. Ethereum 🔷\n`;
-    let chainCount = 1;
+    let chainList = '';
+    let chainCount = 0;
+    const chainMap = {}; // Map number to chain name
 
+    if (tierInfo.chains.includes('bitcoin')) {
+      chainList += `${++chainCount}. Bitcoin 🟠\n`;
+      chainMap[chainCount] = 'bitcoin';
+    }
+    if (tierInfo.chains.includes('ethereum')) {
+      chainList += `${++chainCount}. Ethereum 🔷\n`;
+      chainMap[chainCount] = 'ethereum';
+    }
     if (tierInfo.chains.includes('base')) {
       chainList += `${++chainCount}. Base 🔵\n`;
+      chainMap[chainCount] = 'base';
     }
     if (tierInfo.chains.includes('polygon')) {
       chainList += `${++chainCount}. Polygon 🟣\n`;
+      chainMap[chainCount] = 'polygon';
     }
     if (tierInfo.chains.includes('arbitrum')) {
       chainList += `${++chainCount}. Arbitrum 🔶\n`;
+      chainMap[chainCount] = 'arbitrum';
     }
     if (tierInfo.chains.includes('optimism')) {
       chainList += `${++chainCount}. Optimism 🔻\n`;
+      chainMap[chainCount] = 'optimism';
     }
     if (tierInfo.chains.includes('avalanche')) {
       chainList += `${++chainCount}. Avalanche 🔺\n`;
+      chainMap[chainCount] = 'avalanche';
     }
     if (tierInfo.chains.includes('solana')) {
       chainList += `${++chainCount}. Solana 🟢\n`;
+      chainMap[chainCount] = 'solana';
     }
 
     await telegram.sendMessage(
@@ -1122,14 +1324,16 @@ class BotService {
       `Available chains: ${tierInfo.chains.map(c => c.toUpperCase()).join(', ')}\n\n` +
       `*Step 1: Select Chain*\n\n` +
       chainList +
-      `\nReply with the number of your choice.\n\n` +
+      `${chainCount + 1}. All chains above ⭐\n\n` +
+      `💡 *Tip:* You can enter multiple numbers separated by commas (e.g., 1,2)\n\n` +
+      `Reply with the number(s) of your choice.\n\n` +
       `Type /cancel to cancel.`,
       { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
     );
 
     this.conversations.set(telegramId, {
       step: 'waiting_chain',
-      data: { userTier: user.premiumTier }
+      data: { userTier: user.premiumTier, chainMap }
     });
   }
 
@@ -1305,11 +1509,15 @@ class BotService {
       const typeEmoji = type === 'native_transfer' ? '💰' : '🪙';
       const explorerUrl = this._getExplorerUrl(chain, txHash);
 
+      // Format wallet addresses with labels (e.g., "Binance" instead of "0x742d...Cc66")
+      const fromLabel = formatWalletAddress(from, chain);
+      const toLabel = formatWalletAddress(to, chain);
+
       const message =
         `${typeEmoji} *Whale Alert!* ${chainEmoji}\n\n` +
         `*${formattedValue} ${symbol}*\n\n` +
-        `From: \`${this._shortenAddress(from)}\`\n` +
-        `To: \`${this._shortenAddress(to)}\`\n\n` +
+        `From: ${fromLabel}\n` +
+        `To: ${toLabel}\n\n` +
         `[View on Explorer](${explorerUrl})`;
 
       await this.bot.telegram.sendMessage(telegramId, message, {
@@ -1342,6 +1550,7 @@ class BotService {
    */
   _getChainEmoji(chain) {
     const emojis = {
+      bitcoin: '🟠',
       ethereum: '🔷',
       base: '🔵',
       polygon: '🟣',
@@ -1366,6 +1575,7 @@ class BotService {
    */
   _getExplorerUrl(chain, txHash) {
     const explorers = {
+      bitcoin: `https://mempool.space/tx/${txHash}`,
       ethereum: `https://etherscan.io/tx/${txHash}`,
       base: `https://basescan.org/tx/${txHash}`,
       polygon: `https://polygonscan.com/tx/${txHash}`,
@@ -1382,10 +1592,10 @@ class BotService {
    */
   _getTierInfo(tier) {
     const limits = {
-      [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: ['ethereum'] },
-      [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: ['ethereum', 'base'] },
-      [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: ['ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] },
-      [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: ['ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] }
+      [PREMIUM_TIERS.FREE]: { maxAlerts: 3, chains: ['bitcoin', 'ethereum'] },
+      [PREMIUM_TIERS.BASIC]: { maxAlerts: 10, chains: ['bitcoin', 'ethereum', 'base'] },
+      [PREMIUM_TIERS.PRO]: { maxAlerts: 50, chains: ['bitcoin', 'ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] },
+      [PREMIUM_TIERS.ENTERPRISE]: { maxAlerts: -1, chains: ['bitcoin', 'ethereum', 'base', 'polygon', 'arbitrum', 'optimism', 'avalanche', 'solana'] }
     };
     return limits[tier] || limits[PREMIUM_TIERS.FREE];
   }
@@ -1395,25 +1605,25 @@ class BotService {
    */
   _getTierBenefits(tier) {
     const benefits = {
-      free: `✅ Ethereum whale alerts (10 ETH+)\n` +
+      free: `✅ Bitcoin & Ethereum whale alerts (10 BTC+ / 10 ETH+)\n` +
              `❌ Base, Polygon, Arbitrum, Solana\n` +
              `❌ Custom wallet tracking\n` +
              `❌ Advanced analytics\n` +
              `📊 *Limit: 3 alerts per month*`,
 
-      basic: `✅ Ethereum & Base whale alerts\n` +
+      basic: `✅ Bitcoin, Ethereum & Base whale alerts\n` +
              `✅ Custom wallet tracking (10 wallets)\n` +
              `❌ Polygon, Arbitrum, Solana\n` +
              `❌ Advanced analytics\n` +
              `📊 *Limit: 10 alerts per month*`,
 
-      pro: `✅ All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n` +
+      pro: `✅ All 8 chains (BTC, ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n` +
             `✅ Custom wallet tracking (50 wallets)\n` +
             `✅ Advanced analytics\n` +
             `✅ Priority alerts\n` +
             `📊 *Limit: 50 alerts per month*`,
 
-      enterprise: `✅ All chains (EVM + Solana)\n` +
+      enterprise: `✅ All chains (BTC + EVM + Solana)\n` +
                   `✅ Unlimited wallet tracking\n` +
                   `✅ Advanced analytics + API access\n` +
                   `✅ Priority support\n` +
@@ -1428,9 +1638,9 @@ class BotService {
    */
   _getThresholdsForUser(tier) {
     const thresholds = {
-      free: '10 ETH+ on Ethereum',
-      basic: '10 ETH+ on ETH, 5 ETH+ on Base',
-      pro: '5-10 ETH+ on all chains',
+      free: '10 BTC+ on Bitcoin, 10 ETH+ on Ethereum',
+      basic: '10 BTC+ on BTC, 10 ETH+ on ETH, 5 ETH+ on Base',
+      pro: '5-10 BTC/ETH+ on all chains',
       enterprise: 'Custom thresholds on all chains'
     };
 
