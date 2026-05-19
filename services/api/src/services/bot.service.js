@@ -108,6 +108,12 @@ class BotService {
           `2. Large transactions detected (${this._getThresholdsForUser(user.premiumTier)})\n` +
           `3. You get instant Telegram notifications\n` +
           `4. No setup required - just wait for alerts!\n\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+          `⚙️ *Managing Your Alerts:*\n` +
+          `Use /alerts to view all your alerts with action buttons:\n` +
+          `• 🔘 Toggle - Enable/disable an alert\n` +
+          `• ✏️ Edit - Change threshold or settings\n` +
+          `• 🗑️ Delete - Remove an alert\n\n` +
           `*Ready to catch the whales?* 🐋`;
 
         // Build keyboard
@@ -184,7 +190,7 @@ class BotService {
         `   • Ethereum + Base\n\n` +
         `💎 *PRO* - $15/month\n` +
         `   • 50 alerts per month\n` +
-        `   • All 7 chains (ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n\n` +
+        `   • All 8 chains (BTC, ETH, Base, Polygon, Arbitrum, Optimism, Avalanche, Solana)\n\n` +
         `🏆 *ENTERPRISE* - Custom\n` +
         `   • Unlimited alerts\n` +
         `   • All chains + priority support\n\n` +
@@ -192,16 +198,22 @@ class BotService {
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `🎛️ *Commands:*\n` +
         `/start - Start the bot\n` +
-        `/alerts - View your active alerts\n` +
+        `/alerts - View and manage your alerts\n` +
         `/newalert - Create a custom alert\n` +
         `/wallet - Link your own wallet\n` +
         `/premium - View upgrade options\n` +
         `/stats - View your statistics\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+        `⚙️ *Managing Your Alerts:*\n` +
+        `Use /alerts to see all your alerts with action buttons:\n` +
+        `• 🔘 Toggle - Enable/disable an alert\n` +
+        `• ✏️ Edit - Change threshold or settings\n` +
+        `• 🗑️ Delete - Remove an alert\n\n` +
+        `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
         `🔥 *Features:*\n` +
         `✅ Automatic whale detection (no setup!)\n` +
         `✅ Real-time mempool monitoring\n` +
-        `✅ 7 chains supported (EVM + Solana)\n` +
+        `✅ 8 chains supported (BTC + EVM + Solana)\n` +
         `✅ Custom wallet tracking (premium tiers)\n` +
         `✅ Instant Telegram notifications\n\n` +
         `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
@@ -266,7 +278,27 @@ class BotService {
             `   └ Threshold: ${alert.threshold}\n\n`;
         });
 
-        await ctx.reply(message, { parse_mode: 'Markdown' });
+        // Send the summary message with an inline keyboard
+        const inlineKeyboard = [];
+
+        // Add alert action buttons
+        user.alerts.forEach((alert) => {
+          const alertId = alert._id.toString();
+          const status = alert.isActive ? '🔴' : '🟢'; // Red for disable, Green for enable
+          const statusText = alert.isActive ? 'Disable' : 'Enable';
+          inlineKeyboard.push([
+            { text: `${status} ${statusText} ${alert.tokenSymbol}`, callback_data: `alert_toggle_${alertId}` }
+          ]);
+        });
+
+        // Add general action buttons at the bottom
+        inlineKeyboard.push([{ text: '➕ Create New Alert', callback_data: 'new_alert' }]);
+        inlineKeyboard.push([{ text: '🔙 Back to Menu', callback_data: 'help' }]);
+
+        await ctx.reply(message, {
+          parse_mode: 'Markdown',
+          reply_markup: { inline_keyboard: inlineKeyboard }
+        });
 
       } catch (error) {
         logger.error({ error: error.message }, 'Error in alerts command');
@@ -684,8 +716,31 @@ class BotService {
             await this._handleUpgradePro(telegramId);
             break;
 
+          // Alert management callbacks
           default:
-            ctx.answerCbQuery('Unknown action');
+            // Handle alert toggle
+            if (callbackData.startsWith('alert_toggle_')) {
+              const alertId = callbackData.replace('alert_toggle_', '');
+              await this._handleAlertToggle(ctx, telegramId, alertId);
+            }
+            // Handle alert edit
+            else if (callbackData.startsWith('alert_edit_')) {
+              const alertId = callbackData.replace('alert_edit_', '');
+              await this._handleAlertEdit(ctx, telegramId, alertId);
+            }
+            // Handle alert delete
+            else if (callbackData.startsWith('alert_delete_')) {
+              const alertId = callbackData.replace('alert_delete_', '');
+              await this._handleAlertDelete(ctx, telegramId, alertId);
+            }
+            // Handle alert delete confirm
+            else if (callbackData.startsWith('alert_delete_confirm_')) {
+              const alertId = callbackData.replace('alert_delete_confirm_', '');
+              await this._handleAlertDeleteConfirm(ctx, telegramId, alertId);
+            }
+            else {
+              ctx.answerCbQuery('Unknown action');
+            }
         }
 
       } catch (error) {
@@ -753,6 +808,9 @@ class BotService {
         break;
       case 'waiting_confirm':
         await this._handleConfirmInput(ctx, userText, data);
+        break;
+      case 'waiting_edit_threshold':
+        await this._handleEditThresholdInput(ctx, userText, data);
         break;
       default:
         this.conversations.delete(ctx.from.id);
@@ -1209,6 +1267,54 @@ class BotService {
   }
 
   /**
+   * Handle edit threshold input
+   */
+  async _handleEditThresholdInput(ctx, thresholdText, data) {
+    const telegramId = ctx.from.id;
+    const { alertId, currentThreshold } = data;
+
+    // Validate threshold
+    const newThreshold = parseFloat(thresholdText);
+    if (isNaN(newThreshold) || newThreshold <= 0) {
+      return ctx.reply(
+        '❌ Invalid amount. Please enter a positive number.\n\n' +
+        'Examples: 10, 50, 100\n\n' +
+        'Type /cancel to cancel.',
+        { reply_markup: { force_reply: true } }
+      );
+    }
+
+    // Update the alert threshold
+    try {
+      const alert = await userRepository.updateAlert(telegramId, alertId, {
+        threshold: newThreshold.toString()
+      });
+
+      if (!alert) {
+        this.conversations.delete(telegramId);
+        return ctx.reply('Alert not found. It may have been deleted.');
+      }
+
+      this.conversations.delete(telegramId);
+
+      const chainEmoji = this._getChainEmoji(alert.chain);
+
+      await ctx.reply(
+        `✅ *Alert Updated*\n\n` +
+        `${chainEmoji} *Chain:* ${alert.chain.toUpperCase()}\n` +
+        `🪙 *Token:* ${alert.tokenSymbol}\n` +
+        `💰 *Threshold:* ${currentThreshold} → ${newThreshold}\n\n` +
+        `Your alert has been updated successfully.`,
+        { parse_mode: 'Markdown' }
+      );
+
+    } catch (error) {
+      this.conversations.delete(telegramId);
+      await ctx.reply(`❌ Error updating alert: ${error.message}`);
+    }
+  }
+
+  /**
    * Start alert creation flow (from command)
    */
   async _startAlertCreationFlow(ctx, user) {
@@ -1426,14 +1532,14 @@ class BotService {
         const telegramId = user.telegramId;
         const alerts = user.alerts || [];
 
-        // Check daily alert limit if configured
+        // Check daily alert limit PER CHAIN if configured
         if (dailyAlertLimit > 0) {
-          const dailyKey = `alert:daily:${telegramId}:${today}`;
+          const dailyKey = `alert:daily:${telegramId}:${today}:${chain}`;
           const dailyCount = await this.redisManager.get(dailyKey);
           const count = parseInt(dailyCount || '0');
 
           if (count >= dailyAlertLimit) {
-            logger.debug({ telegramId, count, limit: dailyAlertLimit }, 'Daily alert limit reached, skipping notification');
+            logger.debug({ telegramId, chain, count, limit: dailyAlertLimit }, 'Daily alert limit reached for this chain, skipping notification');
             continue;
           }
         }
@@ -1472,15 +1578,27 @@ class BotService {
 
         // Send notification for each matching alert
         for (const alert of matchingAlerts) {
+          // Check daily alert limit again before EACH notification (per chain)
+          if (dailyAlertLimit > 0) {
+            const dailyKey = `alert:daily:${telegramId}:${today}:${chain}`;
+            const dailyCount = await this.redisManager.get(dailyKey);
+            const count = parseInt(dailyCount || '0');
+
+            if (count >= dailyAlertLimit) {
+              logger.debug({ telegramId, chain, count, limit: dailyAlertLimit }, 'Daily alert limit reached during notification loop, stopping');
+              break; // Stop sending more notifications to this user
+            }
+          }
+
           await this._sendWhaleNotification(telegramId, {
             ...data,
             alertId: alert._id?.toString(),
             alertThreshold: alert.threshold
           });
 
-          // Increment daily alert count if limit is configured
+          // Increment daily alert count if limit is configured (per chain)
           if (dailyAlertLimit > 0) {
-            const dailyKey = `alert:daily:${telegramId}:${today}`;
+            const dailyKey = `alert:daily:${telegramId}:${today}:${chain}`;
             await this.redisManager.incr(dailyKey);
             // Set expiry to end of day (24 hours from now is safe)
             await this.redisManager.expire(dailyKey, 86400);
@@ -1738,7 +1856,29 @@ class BotService {
           `   └ Threshold: ${alert.threshold}\n\n`;
       });
 
-      await this.bot.telegram.sendMessage(telegramId, message, { parse_mode: 'Markdown' });
+      // Build inline keyboard with action buttons for each alert
+      const inlineKeyboard = [];
+
+      user.alerts.forEach((alert) => {
+        const alertId = alert._id.toString();
+        const statusIcon = alert.isActive ? '🔴' : '🟢'; // Red for disable, Green for enable
+        const statusText = alert.isActive ? 'Disable' : 'Enable';
+
+        inlineKeyboard.push([
+          { text: `${statusIcon} ${statusText}`, callback_data: `alert_toggle_${alertId}` },
+          { text: '✏️ Edit', callback_data: `alert_edit_${alertId}` },
+          { text: '🗑️ Delete', callback_data: `alert_delete_${alertId}` }
+        ]);
+      });
+
+      // Add general action buttons at the bottom
+      inlineKeyboard.push([{ text: '➕ Create New Alert', callback_data: 'new_alert' }]);
+      inlineKeyboard.push([{ text: '🔙 Back to Menu', callback_data: 'help' }]);
+
+      await this.bot.telegram.sendMessage(telegramId, message, {
+        parse_mode: 'Markdown',
+        reply_markup: { inline_keyboard: inlineKeyboard }
+      });
 
     } catch (error) {
       logger.error({ error: error.message }, 'Error in alerts command handler');
@@ -1795,16 +1935,22 @@ class BotService {
       `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
       `🎛️ *Commands:*\n` +
       `/start - Start the bot\n` +
-      `/alerts - View your active alerts\n` +
+      `/alerts - View and manage your alerts\n` +
       `/newalert - Create a custom alert\n` +
       `/wallet - Link your own wallet\n` +
       `/premium - Upgrade your tier\n` +
       `/stats - View your statistics\n\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
+      `⚙️ *Managing Your Alerts:*\n` +
+      `Use /alerts to see all your alerts with action buttons:\n` +
+      `• 🔘 Toggle - Enable/disable an alert\n` +
+      `• ✏️ Edit - Change threshold or settings\n` +
+      `• 🗑️ Delete - Remove an alert\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
       `🔥 *Features:*\n` +
       `✅ Automatic whale detection (no setup!)\n` +
       `✅ Real-time mempool monitoring\n` +
-      `✅ Multi-chain support (ETH, Base, Polygon, Arbitrum)\n` +
+      `✅ 8 chains supported (BTC + EVM + Solana)\n` +
       `✅ Custom wallet tracking (premium tiers)\n` +
       `✅ Instant Telegram notifications\n\n` +
       `━━━━━━━━━━━━━━━━━━━━━━\n\n` +
@@ -1942,6 +2088,158 @@ class BotService {
     } catch (error) {
       logger.error({ error: error.message }, 'Error in upgrade pro handler');
       await this.bot.telegram.sendMessage(telegramId, 'Sorry, an error occurred.');
+    }
+  }
+
+  /**
+   * Handle alert toggle
+   */
+  async _handleAlertToggle(ctx, telegramId, alertId) {
+    try {
+      const alert = await userRepository.toggleAlert(telegramId, alertId);
+
+      if (!alert) {
+        ctx.answerCbQuery('Alert not found');
+        return await ctx.reply('Alert not found. It may have been deleted.');
+      }
+
+      const status = alert.isActive ? 'enabled' : 'disabled';
+      const emoji = alert.isActive ? '✅' : '❌';
+
+      ctx.answerCbQuery(`Alert ${status}`);
+
+      // Update the message to show the new state
+      await this._handleAlertsCommand(telegramId);
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error toggling alert');
+      ctx.answerCbQuery('Error toggling alert');
+    }
+  }
+
+  /**
+   * Handle alert edit - start conversation flow
+   */
+  async _handleAlertEdit(ctx, telegramId, alertId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        ctx.answerCbQuery('User not found');
+        return await this.bot.telegram.sendMessage(telegramId, 'Please start the bot first with /start');
+      }
+
+      const alert = user.alerts.id(alertId);
+
+      if (!alert) {
+        ctx.answerCbQuery('Alert not found');
+        return await this.bot.telegram.sendMessage(telegramId, 'Alert not found. It may have been deleted.');
+      }
+
+      ctx.answerCbQuery();
+      await ctx.deleteMessage();
+
+      // Start the edit conversation flow
+      this.conversations.set(telegramId, {
+        step: 'waiting_edit_threshold',
+        data: { alertId, currentThreshold: alert.threshold, alert }
+      });
+
+      const chainEmoji = this._getChainEmoji(alert.chain);
+
+      await this.bot.telegram.sendMessage(
+        telegramId,
+        `✏️ *Edit Alert*\n\n` +
+        `${chainEmoji} *Chain:* ${alert.chain.toUpperCase()}\n` +
+        `🪙 *Token:* ${alert.tokenSymbol}\n` +
+        `💰 *Current Threshold:* ${alert.threshold}\n\n` +
+        `*Enter new threshold:*\n\n` +
+        `Examples: 10, 50, 100\n\n` +
+        `Type /cancel to cancel.`,
+        { parse_mode: 'Markdown', reply_markup: { force_reply: true } }
+      );
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error editing alert');
+      ctx.answerCbQuery('Error editing alert');
+    }
+  }
+
+  /**
+   * Handle alert delete - show confirmation
+   */
+  async _handleAlertDelete(ctx, telegramId, alertId) {
+    try {
+      const user = await userRepository.findByTelegramId(telegramId);
+
+      if (!user) {
+        ctx.answerCbQuery('User not found');
+        return;
+      }
+
+      const alert = user.alerts.id(alertId);
+
+      if (!alert) {
+        ctx.answerCbQuery('Alert not found');
+        return await this.bot.telegram.sendMessage(telegramId, 'Alert not found. It may have been deleted.');
+      }
+
+      ctx.answerCbQuery();
+      await ctx.deleteMessage();
+
+      const chainEmoji = this._getChainEmoji(alert.chain);
+
+      await this.bot.telegram.sendMessage(
+        telegramId,
+        `🗑️ *Delete Alert?\n\n` +
+        `${chainEmoji} *Chain:* ${alert.chain.toUpperCase()}\n` +
+        `🪙 *Token:* ${alert.tokenSymbol}\n` +
+        `💰 *Threshold:* ${alert.threshold}\n\n` +
+        `*This action cannot be undone.*\n\n` +
+        `Confirm deletion?`,
+        {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: '✅ Yes, Delete', callback_data: `alert_delete_confirm_${alertId}` },
+                { text: '❌ Cancel', callback_data: 'my_alerts' }
+              ]
+            ]
+          }
+        }
+      );
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error showing delete confirmation');
+      ctx.answerCbQuery('Error');
+    }
+  }
+
+  /**
+   * Handle alert delete confirmation
+   */
+  async _handleAlertDeleteConfirm(ctx, telegramId, alertId) {
+    try {
+      const alert = await userRepository.removeAlert(telegramId, alertId);
+
+      if (!alert) {
+        ctx.answerCbQuery('Alert not found');
+        return await this.bot.telegram.sendMessage(telegramId, 'Alert not found. It may have been deleted.');
+      }
+
+      ctx.answerCbQuery('Alert deleted');
+      await ctx.deleteMessage();
+
+      await this.bot.telegram.sendMessage(
+        telegramId,
+        `✅ *Alert Deleted*\n\n` +
+        `Your alert for ${alert.tokenSymbol} on ${alert.chain.toUpperCase()} has been removed.`,
+        { parse_mode: 'Markdown' }
+      );
+
+    } catch (error) {
+      logger.error({ error: error.message }, 'Error deleting alert');
+      ctx.answerCbQuery('Error deleting alert');
     }
   }
 
