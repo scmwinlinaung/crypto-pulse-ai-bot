@@ -89,11 +89,11 @@ class BitcoinService {
     this.knownTxIds = new Set();
     this.lastBlockHeight = 0;
 
-    // Polling intervals (Bitcoin is slower than EVM chains)
+    // Polling intervals (1 hour to reduce Alchemy calls)
     this.mempoolInterval = null;
     this.blockInterval = null;
-    this.mempoolPollRate = 10000; // 10 seconds for Bitcoin
-    this.blockPollRate = 30000; // 30 seconds
+    this.mempoolPollRate = 3600000; // 1 hour for Bitcoin
+    this.blockPollRate = 3600000; // 1 hour
 
     // Statistics
     this.stats = {
